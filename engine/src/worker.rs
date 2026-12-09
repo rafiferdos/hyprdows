@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Debug, Clone)]
-pub enum Cmd { Goto(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit }
+pub enum Cmd { Goto(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String) }
 
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
@@ -79,8 +79,8 @@ impl Worker {
     pub fn new(cfg: Config) -> Result<Worker, String> {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let vd = Vd::new()?;
-        let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { eprintln!("animator unavailable: {e}"); None } };
-        let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { eprintln!("audio unavailable: {e}"); None } };
+        let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
+        let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
         Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0 })
     }
@@ -102,6 +102,8 @@ impl Worker {
     pub fn handle(&mut self, c: Cmd) {
         if PAUSED.load(Ordering::SeqCst) && !matches!(c, Cmd::Reload | Cmd::PlaySound(_) | Cmd::Preview | Cmd::Warm) { return; }
         if !self.cfg.engine_enabled && !matches!(c, Cmd::Reload | Cmd::PlaySound(_)) { return; }
+        let c_dbg = format!("{:?}", c);
+        crate::config::log(&format!("cmd {c_dbg}"));
         let r: Result<(), String> = (|| {
             match c {
                 Cmd::Warm => { if let Some(a) = self.anim.as_mut() { a.warm(); } }
@@ -114,11 +116,12 @@ impl Worker {
                 Cmd::Reload => { self.cfg = Config::load(); crate::set_autostart(self.cfg.autostart); }
                 Cmd::PlaySound(p) => { let s = self.cfg.sound.clone(); if let Some(a) = self.audio.as_mut() { a.play(&p, false, s.volume * 0.6, s.pitch, -0.2); std::thread::sleep(Duration::from_millis(140)); a.play(&p, true, s.volume, s.pitch, 0.2); } }
                 Cmd::Preview => { let cur = self.vd.current()?; let n = self.vd.count()?; let t = if cur + 1 < n { cur + 1 } else { cur.saturating_sub(1) }; if t != cur { self.go_inner(t, false)?; std::thread::sleep(Duration::from_millis(300)); self.go_inner(cur, false)?; } }
+                Cmd::Rename(i, n) => { self.vd.set_name(i, &n)?; }
                 Cmd::Quit => {}
             }
             Ok(())
         })();
-        if let Err(e) = r { eprintln!("command failed: {e}"); }
+        if let Err(e) = r { crate::config::log(&format!("command {:?} failed: {e}", c_dbg)); }
         self.sync();
     }
 
@@ -165,7 +168,7 @@ impl Worker {
             self.anim = Some(anim); self.audio = audio;
             match r {
                 Ok(st) => { self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0); return Ok(()); }
-                Err(e) => { eprintln!("custom animation failed ({e}), using native"); }
+                Err(e) => { crate::config::log(&format!("custom animation failed ({e}), using native")); }
             }
         }
         if mode == "off" { self.vd.switch_instant(to)?; } else { self.vd.switch_native(to)?; self.vd.wait_native(); }

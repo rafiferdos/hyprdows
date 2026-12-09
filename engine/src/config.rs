@@ -91,6 +91,11 @@ pub fn dir() -> PathBuf {
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
     PathBuf::from(base).join("Hyprdows")
 }
+pub fn log(msg: &str) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir().join("engine.log")) { let _ = writeln!(f, "{msg}"); }
+}
 pub fn path() -> PathBuf { dir().join("config.json") }
 
 impl Config {

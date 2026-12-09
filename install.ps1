@@ -1,11 +1,18 @@
-# Installs AutoHotkey v2 (if missing) and makes Hyprdows start at login.
-$ahk = "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
-if (-not (Test-Path $ahk)) { winget install --id AutoHotkey.AutoHotkey -e --silent }
-$ini = Join-Path $PSScriptRoot 'hyprdows.ini'
-if (-not (Test-Path $ini)) { Copy-Item (Join-Path $PSScriptRoot 'hyprdows.example.ini') $ini }
-$script = Join-Path $PSScriptRoot 'hyprdows.ahk'
-$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\hyprdows.lnk"
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-$s.TargetPath = $ahk; $s.Arguments = "`"$script`""; $s.WorkingDirectory = $PSScriptRoot; $s.Save()
-Start-Process $ahk -ArgumentList "`"$script`""
-Write-Host "Hyprdows running. Press Win+1..9."
+# Installs Hyprdows 2 to %LOCALAPPDATA%\Hyprdows, adds a Start menu shortcut and starts the engine.
+# Run after build.ps1 (or from a release zip that contains the Hyprdows folder next to this script).
+$ErrorActionPreference = 'Stop'
+$src = if (Test-Path "$PSScriptRoot\dist\Hyprdows") { "$PSScriptRoot\dist\Hyprdows" } else { "$PSScriptRoot\Hyprdows" }
+if (-not (Test-Path "$src\Hyprdows.exe")) { throw "Build first: .\build.ps1" }
+$dst = "$env:LOCALAPPDATA\Hyprdows"
+Get-Process hyprdows-engine, Hyprdows -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process AutoHotkey64 -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'hyprdows|windesk' } | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+New-Item -ItemType Directory -Force $dst | Out-Null
+Copy-Item "$src\*" $dst -Recurse -Force
+# v1 (AutoHotkey) startup shortcuts would fight the new engine for Win+N
+Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\hyprdows.lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\windesk.lnk" -ErrorAction SilentlyContinue
+$ws = New-Object -ComObject WScript.Shell
+$s = $ws.CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hyprdows.lnk"); $s.TargetPath = "$dst\Hyprdows.exe"; $s.WorkingDirectory = $dst; $s.Save()
+Start-Process "$dst\hyprdows-engine.exe"   # also registers itself to start with Windows (toggle in the app)
+Start-Process "$dst\Hyprdows.exe"
+Write-Host "Hyprdows 2 installed to $dst. Press Win+1..9."

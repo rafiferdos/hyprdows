@@ -1,85 +1,103 @@
-# Hyprdows: Win+1–9 Virtual Desktop Switcher for Windows 11 (animated, native)
+# Hyprdows 2: Hyprland-style Virtual Desktop Switcher for Windows 11 (Win+1–9, GPU slide animation, sounds)
 
-**Hyprdows** is a tiny, open-source Windows 11 workspace manager. Press **Win + 1 … 9** to jump straight to virtual desktop 1–9 with Windows' own slide animation, the same one you get after picking a desktop in Win+Tab, without opening the Task View switcher. Press **Win + Shift + N** to send the active window to desktop N and follow it. If you miss the Hyprland / i3 / sway style of switching workspaces by number, this gives you the same keybindings on Windows.
+**Hyprdows** turns Windows 11 virtual desktops into Hyprland / i3 / sway-style workspaces. Press **Win + 1 … 9** to jump to a desktop, **Win + Shift + N** to send the active window there, and watch desktops **slide through each other in one smooth motion**: going from desktop 1 to 3 shows desktop 2 flying past, instead of Windows' step-by-step animation. Every switch has a short, satisfying sound, and everything is configurable in a native **WinUI 3** settings app with Mica, Fluent controls and a live curve editor.
 
-Built with [AutoHotkey v2](https://www.autohotkey.com/) and the Windows shell's own virtual desktop API (`IVirtualDesktopManagerInternal::SwitchDesktopWithAnimation`). No extra DLLs, no background service, one script.
+- **Engine: Rust.** Low-level keyboard hook, Direct3D 11 + DXGI Desktop Duplication animator, XAudio2 synthesized sounds.
+- **App: WinUI 3 (Windows App SDK).** Native Windows 11 look, real animations, every setting exposed.
+- Open source, MIT.
 
 ## Features
 
-- **Win+1 … Win+9 switches virtual desktops** straight to the target in one native slide, not one step at a time.
-- **Win+Shift+1 … 9 moves the active window** to that desktop and follows it.
-- **Back-and-forth**: pressing the number of the desktop you're already on returns to the previous one (like i3's `workspace_auto_back_and_forth`). **Win+\`** also toggles to the last desktop.
-- **Smart focus**: after a switch, a window on the new desktop gets keyboard focus, so you can type immediately.
-- **Launch on empty desktop**: bind an app to a desktop in the config, and Win+N onto an empty desktop starts it.
-- **Pin to all desktops**: **Win+Shift+P** toggles "show this window on all desktops".
-- **Tray indicator** showing the current desktop number, kept in sync even when you switch with Win+Tab or Ctrl+Win+Arrow. Right-click for config, pause, reload and exit.
-- **Creates missing desktops on demand**: Win+4 on a 2-desktop setup creates desktops 3 and 4.
-- **Doesn't clobber other shortcuts**: it only claims Win+digit, Win+Shift+digit, Win+Shift+P and Win+\`, so Ctrl+Win and Alt+Win combos are left alone.
-- **Live-reloaded config** (`hyprdows.ini`) and a built-in self-test (`hyprdows.ahk --selftest`).
+| | |
+|---|---|
+| **Win+1…9** | Jump to desktop N. Missing desktops are created on demand. |
+| **Slide-through animation** | Hyprland-style: one continuous GPU slide along your bezier curve; intermediate desktops fly past at peak speed. Horizontal or vertical. |
+| **Native mode** | Prefer Windows' own animation? One click. Or turn animation off. |
+| **Sounds** | Procedurally synthesized packs (Detent, Glass, Air, Pebble). One soft tick per desktop passed, then a landing thock. Pitch and stereo pan follow the direction. |
+| **Win+Shift+1…9** | Move the active window to desktop N and follow it. |
+| **Back-and-forth** | Win+N on the current desktop returns to the previous one. **Win+\`** toggles the last desktop. |
+| **Smart focus** | After a switch, a window on the new desktop gets focus so you can type immediately. |
+| **Pin to all desktops** | Win+Shift+P. |
+| **Launch on empty** | Bind an app to a desktop; switching to it while empty starts it. |
+| **Tray indicator** | Shows the current desktop number, in sync with Win+Tab and Ctrl+Win+Arrow too. |
+| **Rebindable shortcuts** | Conflict warnings for Wispr Flow's Ctrl+Win / Alt+Win combos and for duplicates. |
+| **Desktop names** | Rename desktops from the app. |
+| **Fullscreen-safe** | Skips the custom overlay when a fullscreen app or game is in front. |
+
+## How the animation works
+
+1. A topmost overlay window, excluded from screen capture, shows a pixel-identical copy of the current desktop.
+2. Hyprdows switches desktops **instantly** underneath it. The new desktop is captured with DXGI Desktop Duplication about 10 ms later.
+3. A strip of `[old, cached intermediate desktops…, new]` slides through the overlay along a single cubic-bezier curve (default: Hyprland-like ease-out-quint, 320 ms).
+4. The overlay disappears, seamless because its last frame equals the live desktop.
+
+The overlay draws with GPU copies only (no shaders), and frame pacing follows vsync.
+
+## Sound design
+
+Researched against [Material Design's sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html), its [sound attributes](https://m2.material.io/design/sound/sound-attributes.html), and [notification-sound design write-ups](https://medium.com/@fivepointseven/how-to-design-a-pleasant-alert-sound-2ddf7a9724de): UI sounds should be very short (about 40–160 ms), have a soft transient so headphones aren't startled, stay neutral in tone, be repeatable, and sit at a restrained volume (default 45%). The default pack is a detent-wheel metaphor: a soft notch for every desktop you pass and a lower, warmer landing.
 
 ## Install
 
-Requires Windows 11 (24H2 or newer interface layout) and [winget](https://learn.microsoft.com/windows/package-manager/).
+Requires **Windows 11 (24H2 or newer interface layout)**.
 
 ```powershell
 git clone https://github.com/rafiferdos/hyprdows.git
 cd hyprdows
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+.\build.ps1      # needs Rust (cargo) and the .NET 10 SDK
+.\install.ps1    # installs to %LOCALAPPDATA%\Hyprdows, starts engine + app
 ```
 
-The installer adds AutoHotkey v2 if needed, creates `hyprdows.ini`, adds a Startup shortcut and starts Hyprdows. Or install [AutoHotkey v2](https://www.autohotkey.com/) yourself and double-click `hyprdows.ahk`.
+Or download the zip from the [Releases](https://github.com/rafiferdos/hyprdows/releases) page, extract it and run `install.ps1`. The release is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK, so nothing else needs installing).
 
-## Shortcuts
+The engine runs in the background (tray icon) and starts with Windows. Open **Hyprdows** from the Start menu or by double-clicking the tray icon.
+
+## Usage
 
 | Shortcut | Action |
 |----------|--------|
-| `Win + 1` – `Win + 9` | Switch to virtual desktop N (creates it if missing). On the current desktop: jump back to the previous one |
-| `Win + Shift + 1` – `9` | Move the active window to desktop N and follow it |
-| `Win + `` ` `` | Toggle to the last desktop |
-| `Win + Shift + P` | Pin / unpin the active window on all desktops |
+| `Win + 1` – `9` | Switch to desktop N (jumps back if already there) |
+| `Win + Shift + 1` – `9` | Move active window to desktop N and follow |
+| `Win + \`` | Toggle last desktop |
+| `Win + Shift + P` | Pin / unpin window on all desktops |
+| `Win + Shift + ←/→` | Previous / next desktop |
 
-These replace the Windows taskbar's Win+number app launcher while Hyprdows runs. Exit it from the tray to get that back.
+All shortcuts can be changed in the app. They replace the taskbar's Win+number app launcher while the engine runs; turn the engine off from the Overview page or the tray to get that back.
 
-## Configuration
+## Architecture
 
-Edit `hyprdows.ini` (tray menu → Open config). Changes apply within a second.
-
-```ini
-[general]
-; highest desktop number bound to Win+N (1-9)
-desktops=9
-backAndForth=1
-smartFocus=1
-
-[launch]
-; Win+2 onto an empty desktop starts Edge (comments must be on their own line)
-2=msedge.exe
-3=code
+```
+engine/  Rust, hyprdows-engine.exe: keyboard hook, virtual desktop COM, GPU animator, audio, tray, IPC
+app/     C# WinUI 3, Hyprdows.exe: settings UI (talks to the engine over \\.\pipe\hyprdows)
+legacy/  v1 AutoHotkey script
 ```
 
-## How it works
+Settings live in `%APPDATA%\Hyprdows\config.json`; the engine reloads them when the file changes. Errors are logged to `%APPDATA%\Hyprdows\engine.log`.
 
-Windows has no documented API for animated desktop switching. Hyprdows obtains the shell's `IVirtualDesktopManagerInternal` through the Immersive Shell service provider and calls `SwitchDesktopWithAnimation` directly. A plain `SwitchDesktop` jumps instantly with no animation, which is why most scripts and DLLs feel abrupt. Window moves and pinning use `MoveViewToDesktop` and `IVirtualDesktopPinnedApps`.
+`hyprdows-engine.exe --selftest` switches desktops through the custom animator, checks the frame rate, back-and-forth, native and instant modes. `cargo test` covers hotkey parsing, the bezier solver, config round-trip and sound sanity.
 
 ## Compatibility and limits
 
-- Tested on Windows 11 Insider build 26300. Other builds are untested.
-- The virtual desktop COM interfaces are **undocumented** and can change between Windows builds. If that happens, Hyprdows shows a tray notification and does nothing until the GUIDs in the script are updated. Issues and PRs are welcome.
-- The tray number is refreshed by polling every 300 ms.
-- Some elevated or special windows can't be moved or pinned.
-- It plays the animation Windows provides, so your Windows "animation effects" setting applies.
+- Tested on Windows 11 Insider build 26300, single 1920×1080 monitor. Other builds and multi-monitor setups are untested; the animator currently draws on the primary monitor only.
+- The virtual desktop COM interfaces are **undocumented** and can change between Windows builds. If that happens the engine can't start, and the reason is written to `engine.log`; updating the GUIDs/vtable slots in `engine/src/vd.rs` fixes it.
+- Intermediate desktops fly past as the last snapshot Hyprdows saw of them (or the destination if it hasn't seen them yet), so live video on a passed-over desktop appears frozen for that moment.
+- The animator expects an SDR display (BGRA8). HDR desktops fall back to Windows' native animation.
+- Moving or pinning elevated windows isn't possible from a non-elevated process.
+- The engine uses about 50 MB of RAM, and the app about 170 MB while it is open.
 
 ## FAQ
 
-**How do I switch virtual desktops with Win+number on Windows 11?** Run Hyprdows. Windows has no built-in Win+number desktop switch.
+**How do I switch virtual desktops with Win+number on Windows 11?** Install Hyprdows. Windows has no built-in Win+number desktop switch.
 
-**Does it work with Wispr Flow or other hotkey tools?** It only claims plain Win/Win+Shift combos, so shortcuts that include Ctrl or Alt are unaffected. Another tool that also grabs the same combos will conflict.
+**How do I get a Hyprland-style workspace animation on Windows?** Hyprdows draws the slide itself, so moving across several desktops shows each one passing by in one continuous motion.
 
-**Can I get a Hyprland-style workspace switcher on Windows?** This covers the workspace keybindings: switch, move window, back-and-forth. It is not a tiling window manager.
+**Does it work with Wispr Flow or other hotkey tools?** It only claims the exact combos you bind (plain Win+key and Win+Shift+key by default), so Ctrl+Win and Alt+Win shortcuts keep working. The app warns when a binding collides with them.
+
+**Is it a tiling window manager?** No, only workspace switching and window moves.
 
 ## Related
 
-[VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and [MScholtes/VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) are useful references. Hyprdows borrows the interface layout documented in the MScholtes project.
+[VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and [MScholtes/VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) are useful references. Hyprdows uses the interface layout documented in the MScholtes project. Inspired by [Hyprland](https://hypr.land/)'s workspace animations.
 
 ## License
 

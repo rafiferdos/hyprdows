@@ -98,7 +98,11 @@ impl Animator {
             match dup.AcquireNextFrame(timeout, &mut info, &mut res) {
                 Ok(()) => {
                     let fresh = info.LastPresentTime != 0;
-                    if fresh { if let Some(t) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) { self.ctx.CopyResource(&self.last, &t); self.have_last = true; } }
+                    if fresh { if let Some(t) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
+                        let mut d = D3D11_TEXTURE2D_DESC::default(); t.GetDesc(&mut d);
+                        // HDR/FP16 desktops: leave have_last false so the worker falls back to Windows' native animation
+                        if d.Format == DXGI_FORMAT_B8G8R8A8_UNORM && d.Width == self.w && d.Height == self.h { self.ctx.CopyResource(&self.last, &t); self.have_last = true; }
+                    } }
                     let _ = dup.ReleaseFrame();
                     fresh
                 }

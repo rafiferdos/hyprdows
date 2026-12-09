@@ -1,0 +1,85 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+namespace Hyprdows;
+
+public sealed class ShortcutsPage : Page
+{
+    static string Friendly(string a)
+    {
+        var p = a.Split(':');
+        return p[0] switch
+        {
+            "goto" => $"Go to desktop {p[1]}", "move" => $"Move window to desktop {p[1]}", "last" => "Toggle last desktop",
+            "pin" => "Pin window to all desktops", "next" => "Next desktop", "prev" => "Previous desktop", _ => a
+        };
+    }
+
+    static string? KeyName(VirtualKey k)
+    {
+        int v = (int)k;
+        if (v >= 48 && v <= 57 || v >= 65 && v <= 90) return ((char)v).ToString();
+        if (v >= 96 && v <= 105) return ((char)(v - 48)).ToString();
+        if (v >= 112 && v <= 135) return "F" + (v - 111);
+        return k switch
+        {
+            VirtualKey.Left => "Left", VirtualKey.Right => "Right", VirtualKey.Up => "Up", VirtualKey.Down => "Down", VirtualKey.Tab => "Tab", VirtualKey.Space => "Space", VirtualKey.Enter => "Enter",
+            _ => v switch { 192 => "Grave", 189 => "Minus", 187 => "Equals", 188 => "Comma", 190 => "Period", 191 => "Slash", 186 => "Semicolon", 222 => "Quote", 219 => "LBracket", 221 => "RBracket", 220 => "Backslash", _ => null }
+        };
+    }
+
+    string? Warn(Shortcut s, string keys)
+    {
+        var parts = keys.Split('+').Select(x => x.Trim().ToLowerInvariant()).ToList();
+        bool win = parts.Contains("win");
+        if (win && parts.Contains("ctrl")) return "Ctrl+Win is Wispr Flow's push-to-talk, avoid it.";
+        if (win && parts.Contains("alt")) return "Alt+Win combos are used by Wispr Flow shortcuts.";
+        var dup = AppState.Cfg.Shortcuts.FirstOrDefault(o => o != s && string.Equals(o.Keys, keys, StringComparison.OrdinalIgnoreCase));
+        if (dup != null) return $"Already used by “{Friendly(dup.Action)}”.";
+        return null;
+    }
+
+    async Task Capture(Shortcut s, Button btn)
+    {
+        string? key = null; var mods = s.Keys.Split('+').Select(x => x.Trim()).ToList(); mods.RemoveAt(mods.Count - 1);
+        key = s.Keys.Split('+').Last();
+        ToggleButton T(string n) => new ToggleButton { Content = n, IsChecked = mods.Contains(n, StringComparer.OrdinalIgnoreCase), MinWidth = 72 };
+        var tw = T("Win"); var ts = T("Shift"); var tc = T("Ctrl"); var ta = T("Alt");
+        var keyText = new TextBlock { Text = key, FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+        var warn = new TextBlock { Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"], TextWrapping = TextWrapping.Wrap };
+        string Build() => string.Join("+", new[] { tw.IsChecked == true ? "Win" : null, tc.IsChecked == true ? "Ctrl" : null, ta.IsChecked == true ? "Alt" : null, ts.IsChecked == true ? "Shift" : null, key }.Where(x => x != null));
+        void Update() { warn.Text = Warn(s, Build()) ?? ""; }
+        foreach (var t in new[] { tw, ts, tc, ta }) { t.Checked += (_, _) => Update(); t.Unchecked += (_, _) => Update(); }
+        var panel = new StackPanel { Spacing = 14, Width = 380, Children = {
+            new TextBlock { Text = "Choose modifiers, then press the main key.", Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Children = { tw, ts, tc, ta } },
+            new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"], Child = keyText },
+            warn } };
+        var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
+        dlg.PreviewKeyDown += (_, e) =>
+        {
+            var n = KeyName(e.Key); if (n == null) return;
+            key = n; keyText.Text = n; Update(); e.Handled = true;
+        };
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary) { s.Keys = Build(); btn.Content = s.Keys; AppState.Save(); }
+    }
+
+    public ShortcutsPage()
+    {
+        Content = Ui.Page("Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
+        {
+            b.Children.Add(Ui.Card("", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P and Win+Shift+←/→.", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "")));
+            string? group = null;
+            foreach (var s in AppState.Cfg.Shortcuts)
+            {
+                var g = s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
+                if (g != group) { group = g; b.Children.Add(Ui.Section(g)); }
+                var btn = new Button { Content = s.Keys, MinWidth = 170 };
+                var sc = s; btn.Click += async (_, _) => await Capture(sc, btn);
+                b.Children.Add(Ui.Card("", Friendly(s.Action), "", btn));
+            }
+        });
+    }
+}

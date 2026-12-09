@@ -40,8 +40,12 @@ pub fn set_autostart(on: bool) {
 struct Binding { mods: u8, vk: u32, cmd: Cmd }
 static BINDINGS: Mutex<Vec<Binding>> = Mutex::new(Vec::new());
 static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new()); // swallowed keys still down
+// modifier state tracked from the hook's own events (GetAsyncKeyState can lag when keys arrive back to back)
+static TRACK: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static MASKED: AtomicBool = AtomicBool::new(false);
+/// marks our own injected keys so the hook ignores them (other injected input, e.g. remappers, still works)
+const MAGIC: usize = 0x4859_5052;
 
 pub fn load_bindings(c: &Config) {
     let mut v = vec![];
@@ -58,27 +62,29 @@ pub fn load_bindings(c: &Config) {
     *BINDINGS.lock().unwrap() = v;
 }
 
-fn down(vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
+fn down(vk: i32) -> bool { TRACK[vk as usize].load(Ordering::SeqCst) || unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
+fn any(a: i32, b: i32) -> bool { down(a) || down(b) }
 
 /// Inject an unassigned key while Win is held so releasing Win does not open the Start menu.
 fn mask_start() {
     if MASKED.swap(true, Ordering::SeqCst) { return; }
-    let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, ..Default::default() } } };
+    let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
     unsafe { SendInput(&[k(KEYBD_EVENT_FLAGS(0)), k(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32); }
 }
 
 unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-        if k.flags.0 & 0x10 == 0 {
+        if k.dwExtraInfo != MAGIC {
             let is_down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
             let vk = k.vkCode;
+            if vk < 256 { TRACK[vk as usize].store(is_down, Ordering::SeqCst); }
             if vk == 0x5B || vk == 0x5C {
                 if is_down { if !WIN_DOWN.swap(true, Ordering::SeqCst) { MASKED.store(false, Ordering::SeqCst); if !PAUSED.load(Ordering::SeqCst) { worker::send(Cmd::Warm); } } } else { WIN_DOWN.store(false, Ordering::SeqCst); }
             } else if is_down {
                 if HELD.lock().unwrap().contains(&vk) { return LRESULT(1); } // swallow auto-repeat
                 if !PAUSED.load(Ordering::SeqCst) {
-                    let mods = (if down(0x5B) || down(0x5C) { config::MOD_WIN } else { 0 }) | (if down(0x10) { config::MOD_SHIFT } else { 0 }) | (if down(0x11) { config::MOD_CTRL } else { 0 }) | (if down(0x12) { config::MOD_ALT } else { 0 });
+                    let mods = (if down(0x5B) || down(0x5C) { config::MOD_WIN } else { 0 }) | (if any(0xA0, 0xA1) || down(0x10) { config::MOD_SHIFT } else { 0 }) | (if any(0xA2, 0xA3) || down(0x11) { config::MOD_CTRL } else { 0 }) | (if any(0xA4, 0xA5) || down(0x12) { config::MOD_ALT } else { 0 });
                     let hit = BINDINGS.lock().unwrap().iter().find(|b| b.vk == vk && b.mods == mods).map(|b| b.cmd.clone());
                     if let Some(c) = hit { HELD.lock().unwrap().push(vk); mask_start(); worker::send(c); return LRESULT(1); }
                 }
