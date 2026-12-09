@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Security:** the engine's pipes are now restricted to the current user (plus SYSTEM/Administrators) and reject remote clients. The developer-only `dump_frame` command (which wrote a screenshot to a client-supplied path) is no longer in release builds, and in debug builds writes only to `frame.bmp` in the config folder.
+
 ## 2.0.2
 - **Fix:** pages could render blank, or only their first few rows, after navigating or scrolling. The entrance animation kept one unreferenced timer per row and the garbage collector removed the ones with longer delays, leaving those rows invisible. It now uses a single timer that is kept alive.
 - Shortcuts page groups rows by action ("Switch desktop", "Move window", "Other") instead of repeating headers.

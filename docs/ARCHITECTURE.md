@@ -25,7 +25,7 @@ Microsoft documents that a low-level hook that is too slow is removed silently o
 
 Two pipes, deliberately: `\.\pipe\hyprdows` (commands app → engine, JSON lines) and `\.\pipe\hyprdows-events` (status engine → app). Windows serializes I/O on a synchronous handle, so a write blocks while another thread is blocked in a read on the same handle; the first version shared one handle and froze the worker. The worker only ever `try_send`s into a bounded channel.
 
-Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename{n,name}`, `pause{on}`, `status`, `debug{what}`, `dump_frame{path}`, `quit`.
+Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename{n,name}`, `pause{on}`, `status`, `debug{what}`, `quit` (debug builds also have `dump_frame`, which writes `frame.bmp` into the config folder). Both pipes are created with an owner/SYSTEM/Administrators-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`.
 
 ## Animation
 
