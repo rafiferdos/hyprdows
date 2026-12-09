@@ -66,6 +66,9 @@ pub fn synth(name: &str) -> Option<Pack> {
     })
 }
 
+/// Perceptual volume curve: a linear slider feels far too quiet in its lower half.
+pub fn gain(v: f32) -> f32 { v.clamp(0.0, 1.0).powf(0.6) }
+
 pub const PACKS: [&str; 4] = ["detent", "glass", "air", "pebble"];
 
 pub struct Audio {
@@ -99,30 +102,37 @@ impl Audio {
         }
     }
 
-    /// kind: false = tick, true = landing. pan -1..1, pitch in semitones.
-    pub fn play(&mut self, pack: &str, land: bool, volume: f32, semitones: f32, pan: f32) {
-        let Some(p) = self.packs.get(pack) else { return };
+    /// land: false = tick, true = landing. pan -1..1, pitch in semitones. Returns the first failing XAudio2 call.
+    pub fn play(&mut self, pack: &str, land: bool, volume: f32, semitones: f32, pan: f32) -> std::result::Result<(), String> {
+        let Some(p) = self.packs.get(pack) else { return Err(format!("unknown pack '{pack}'")) };
         let data = if land { &p.land } else { &p.tick };
         let v = &self.voices[self.next]; self.next = (self.next + 1) % self.voices.len();
+        let e = |what: &str| { let what = what.to_string(); move |e: windows::core::Error| format!("{what}: {e}") };
         unsafe {
-            let _ = v.Stop(0, XAUDIO2_COMMIT_NOW); let _ = v.FlushSourceBuffers();
+            v.Stop(0, XAUDIO2_COMMIT_NOW).map_err(e("Stop"))?;
+            v.FlushSourceBuffers().map_err(e("FlushSourceBuffers"))?;
             let buf = XAUDIO2_BUFFER { Flags: XAUDIO2_END_OF_STREAM, AudioBytes: (data.len() * 4) as u32, pAudioData: data.as_ptr() as *const u8, ..Default::default() };
-            let _ = v.SubmitSourceBuffer(&buf, None);
-            let _ = v.SetVolume(volume.clamp(0.0, 1.0), XAUDIO2_COMMIT_NOW);
-            let _ = v.SetFrequencyRatio(2f32.powf(semitones / 12.0).clamp(0.25, 4.0), XAUDIO2_COMMIT_NOW);
+            v.SubmitSourceBuffer(&buf, None).map_err(e("SubmitSourceBuffer"))?;
+            v.SetVolume(gain(volume), XAUDIO2_COMMIT_NOW).map_err(e("SetVolume"))?;
+            v.SetFrequencyRatio(2f32.powf(semitones / 12.0).clamp(0.25, 4.0), XAUDIO2_COMMIT_NOW).map_err(e("SetFrequencyRatio"))?;
             if self.chans >= 2 {
                 let a = (pan.clamp(-1.0, 1.0) + 1.0) * 0.25 * std::f32::consts::PI; // equal-power pan
                 let mut m = vec![0.0f32; self.chans as usize]; m[0] = a.cos(); m[1] = a.sin();
-                let _ = v.SetOutputMatrix(None, 1, self.chans, m.as_ptr(), XAUDIO2_COMMIT_NOW);
+                v.SetOutputMatrix(None, 1, self.chans, m.as_ptr(), XAUDIO2_COMMIT_NOW).map_err(e("SetOutputMatrix"))?;
             }
-            let _ = v.Start(0, XAUDIO2_COMMIT_NOW);
+            v.Start(0, XAUDIO2_COMMIT_NOW).map_err(e("Start"))?;
         }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn volume_curve_is_monotonic_and_lifts_low_volumes() {
+        assert_eq!(gain(0.0), 0.0); assert_eq!(gain(1.0), 1.0); assert!(gain(0.45) > 0.55 && gain(0.45) < 0.7);
+        let mut last = 0.0; for i in 0..=100 { let g = gain(i as f32 / 100.0); assert!(g >= last); last = g; }
+    }
     #[test] fn packs_are_sane() {
         for name in PACKS {
             let p = synth(name).unwrap();

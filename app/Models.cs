@@ -56,7 +56,8 @@ public class Config
     }
 }
 
-public record EngineStatus(int Idx, int Count, string[] Names, double Fps, bool Paused, string Version, bool Animator, bool Audio);
+public record EngineStatus(int Idx, int Count, string[] Names, double Fps, bool Paused, string Version, bool Animator, bool Audio,
+    bool EngineEnabled, bool HookInstalled, int HookReinstalls, string LastError, string AudioError);
 
 public static class AppState
 {

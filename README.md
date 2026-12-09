@@ -72,7 +72,16 @@ app/     C# WinUI 3, Hyprdows.exe: settings UI (talks to the engine over \\.\pip
 legacy/  v1 AutoHotkey script
 ```
 
-Settings live in `%APPDATA%\Hyprdows\config.json`; the engine reloads them when the file changes. Errors are logged to `%APPDATA%\Hyprdows\engine.log`.
+Settings live in `%APPDATA%\Hyprdows\config.json`; the engine reloads them when the file changes. The app talks to the engine over two named pipes (`\.\pipe\hyprdows` for commands, `\.\pipe\hyprdows-events` for status), and the engine never blocks on the app.
+
+## Troubleshooting
+
+Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (General → Diagnostics → Open log). Each Win+key press is logged with the modifiers it saw and the action it chose (only while Win is held; other keys are never logged).
+
+- **Win+N does nothing:** check General → Diagnostics. The engine re-installs its keyboard hook automatically if Windows removes it (it watches Raw Input for keys the hook missed), and it re-acquires the shell interfaces after an Explorer restart or sleep. The log says when it did.
+- **Modifier state:** Windows' own key state is the source of truth, so a lost key-up can't leave Shift/Ctrl "stuck".
+- **No sound:** Sound → Play, or General → Test sound. A failing XAudio2 call is shown in the app and logged.
+- **Turn it off temporarily:** the Engine switch on Overview or the tray's Pause releases Win+number back to Windows immediately.
 
 `hyprdows-engine.exe --selftest` switches desktops through the custom animator, checks the frame rate, back-and-forth, native and instant modes. `cargo test` covers hotkey parsing, the bezier solver, config round-trip and sound sanity.
 

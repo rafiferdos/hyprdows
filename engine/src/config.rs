@@ -91,10 +91,16 @@ pub fn dir() -> PathBuf {
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
     PathBuf::from(base).join("Hyprdows")
 }
+/// Timestamped, size-capped log at %APPDATA%\\Hyprdows\\engine.log (the engine has no console, so this is the only diagnostics channel).
 pub fn log(msg: &str) {
     use std::io::Write;
     let _ = std::fs::create_dir_all(dir());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir().join("engine.log")) { let _ = writeln!(f, "{msg}"); }
+    let p = dir().join("engine.log");
+    if std::fs::metadata(&p).map_or(false, |m| m.len() > 1_000_000) { let _ = std::fs::rename(&p, dir().join("engine.log.old")); }
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{:02}:{:02}:{:02}.{:03} {msg}", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    }
 }
 pub fn path() -> PathBuf { dir().join("config.json") }
 

@@ -2,13 +2,14 @@
 mod anim;
 mod audio;
 mod config;
+mod input;
 mod ipc;
 mod vd;
 mod worker;
 
 use config::*;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -16,7 +17,6 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use worker::{Cmd, PAUSED, TRAY_HWND};
@@ -36,68 +36,9 @@ pub fn set_autostart(on: bool) {
     }
 }
 
-// ---------- keyboard hook ----------
-struct Binding { mods: u8, vk: u32, cmd: Cmd }
-static BINDINGS: Mutex<Vec<Binding>> = Mutex::new(Vec::new());
-static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new()); // swallowed keys still down
-// modifier state tracked from the hook's own events (GetAsyncKeyState can lag when keys arrive back to back)
-static TRACK: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
-static WIN_DOWN: AtomicBool = AtomicBool::new(false);
-static MASKED: AtomicBool = AtomicBool::new(false);
-/// marks our own injected keys so the hook ignores them (other injected input, e.g. remappers, still works)
-const MAGIC: usize = 0x4859_5052;
-
-pub fn load_bindings(c: &Config) {
-    let mut v = vec![];
-    for s in &c.shortcuts {
-        let Some((mods, vk)) = parse_keys(&s.keys) else { continue };
-        let a = s.action.as_str();
-        let n = a.split(':').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
-        let cmd = match a.split(':').next().unwrap_or("") {
-            "goto" if n < c.desktops as usize => Cmd::Goto(n), "move" if n < c.desktops as usize => Cmd::Move(n),
-            "last" => Cmd::Last, "pin" => Cmd::Pin, "next" => Cmd::Next, "prev" => Cmd::Prev, _ => continue,
-        };
-        v.push(Binding { mods, vk, cmd });
-    }
-    *BINDINGS.lock().unwrap() = v;
-}
-
-fn down(vk: i32) -> bool { TRACK[vk as usize].load(Ordering::SeqCst) || unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
-fn any(a: i32, b: i32) -> bool { down(a) || down(b) }
-
-/// Inject an unassigned key while Win is held so releasing Win does not open the Start menu.
-fn mask_start() {
-    if MASKED.swap(true, Ordering::SeqCst) { return; }
-    let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
-    unsafe { SendInput(&[k(KEYBD_EVENT_FLAGS(0)), k(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32); }
-}
-
-unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-        if k.dwExtraInfo != MAGIC {
-            let is_down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
-            let vk = k.vkCode;
-            if vk < 256 { TRACK[vk as usize].store(is_down, Ordering::SeqCst); }
-            if vk == 0x5B || vk == 0x5C {
-                if is_down { if !WIN_DOWN.swap(true, Ordering::SeqCst) { MASKED.store(false, Ordering::SeqCst); if !PAUSED.load(Ordering::SeqCst) { worker::send(Cmd::Warm); } } } else { WIN_DOWN.store(false, Ordering::SeqCst); }
-            } else if is_down {
-                if HELD.lock().unwrap().contains(&vk) { return LRESULT(1); } // swallow auto-repeat
-                if !PAUSED.load(Ordering::SeqCst) {
-                    let mods = (if down(0x5B) || down(0x5C) { config::MOD_WIN } else { 0 }) | (if any(0xA0, 0xA1) || down(0x10) { config::MOD_SHIFT } else { 0 }) | (if any(0xA2, 0xA3) || down(0x11) { config::MOD_CTRL } else { 0 }) | (if any(0xA4, 0xA5) || down(0x12) { config::MOD_ALT } else { 0 });
-                    let hit = BINDINGS.lock().unwrap().iter().find(|b| b.vk == vk && b.mods == mods).map(|b| b.cmd.clone());
-                    if let Some(c) = hit { HELD.lock().unwrap().push(vk); mask_start(); worker::send(c); return LRESULT(1); }
-                }
-            } else {
-                let mut h = HELD.lock().unwrap();
-                if let Some(i) = h.iter().position(|&x| x == vk) { h.remove(i); return LRESULT(1); }
-            }
-        }
-    }
-    CallNextHookEx(None, code, wp, lp)
-}
-
 // ---------- tray ----------
+static TASKBAR_MSG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static LAST_TRAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_TRAYNUM: u32 = WM_APP + 2;
 
@@ -136,6 +77,7 @@ fn open_app() {
 unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_TRAYNUM => {
+            LAST_TRAY.store(w.0, Ordering::SeqCst);
             let mut d = tray_data(h); let old = d.hIcon; d.hIcon = make_icon(w.0);
             let tip: Vec<u16> = format!("Hyprdows - Desktop {}", w.0).encode_utf16().collect(); d.szTip[..tip.len()].copy_from_slice(&tip);
             if !Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() { let _ = Shell_NotifyIconW(NIM_ADD, &d); }
@@ -153,10 +95,15 @@ unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             let mut p = POINT::default(); let _ = GetCursorPos(&mut p); let _ = SetForegroundWindow(h);
             let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, Some(0), h, None).0;
             let _ = DestroyMenu(menu);
-            match id { 1 => open_app(), 2 => { PAUSED.store(!paused, Ordering::SeqCst); } 3 => { let c = Config::load(); load_bindings(&c); worker::send(Cmd::Reload); } 4 => { let mut d = tray_data(h); let _ = Shell_NotifyIconW(NIM_DELETE, &mut d); std::process::exit(0); } _ => {} }
+            match id { 1 => open_app(), 2 => { PAUSED.store(!paused, Ordering::SeqCst); } 3 => { worker::send(Cmd::Reload); } 4 => { let mut d = tray_data(h); let _ = Shell_NotifyIconW(NIM_DELETE, &mut d); std::process::exit(0); } _ => {} }
             LRESULT(0)
         }
         WM_TRAY if l.0 as u32 == WM_LBUTTONDBLCLK => { open_app(); LRESULT(0) }
+        // Explorer restarted: its tray is empty, add our icon again
+        _ if m != 0 && m == TASKBAR_MSG.load(Ordering::SeqCst) => {
+            config::log("taskbar recreated, re-adding tray icon");
+            tray_proc(h, WM_TRAYNUM, WPARAM(LAST_TRAY.load(Ordering::SeqCst)), LPARAM(0))
+        }
         _ => DefWindowProcW(h, m, w, l),
     }
 }
@@ -192,6 +139,8 @@ fn selftest() -> i32 {
 }
 
 fn main() {
+    std::panic::set_hook(Box::new(|i| config::log(&format!("PANIC: {i}"))));
+    config::log("engine starting");
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     if std::env::args().any(|a| a == "--selftest") { std::process::exit(selftest()); }
     unsafe {
@@ -200,23 +149,34 @@ fn main() {
         let cfg = Config::load();
         if !std::path::Path::new(&config::path()).exists() { cfg.save(); }
         set_autostart(cfg.autostart);
-        load_bindings(&cfg);
+        input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
+        input::load_bindings(&cfg);
         let (tx, rx) = mpsc::channel(); worker::init_tx(tx);
         let c2 = cfg.clone();
-        std::thread::spawn(move || match worker::Worker::new(c2) { Ok(w) => w.run(rx), Err(e) => { eprintln!("engine init failed: {e}"); } });
+        std::thread::spawn(move || {
+            // retry: at login the shell may not be ready yet; never leave the hook swallowing keys with no worker behind it
+            let mut wait = 1;
+            loop {
+                match worker::Worker::new(c2.clone()) {
+                    Ok(w) => { config::log("worker ready"); worker::set_error_pub(""); w.run(rx); return; }
+                    Err(e) => { config::log(&format!("worker init failed: {e} (retry in {wait}s)")); worker::set_error_pub(&format!("engine init failed: {e}")); std::thread::sleep(std::time::Duration::from_secs(wait)); wait = (wait * 2).min(15); }
+                }
+            }
+        });
         ipc::start();
         // tray window + hook live on this thread
         let hi = GetModuleHandleW(None).unwrap();
         let cls = w!("HyprdowsTray");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(tray_proc), hInstance: hi.into(), lpszClassName: cls, ..Default::default() });
+        TASKBAR_MSG.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::SeqCst);
         let hw = CreateWindowExW(WINDOW_EX_STYLE(0), cls, w!("Hyprdows"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(hi.into()), None).unwrap();
         TRAY_HWND.store(hw.0 as isize, Ordering::SeqCst);
         let mut d = tray_data(hw); d.hIcon = make_icon(1); let _ = Shell_NotifyIconW(NIM_ADD, &d);
-        let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_proc), Some(hi.into()), 0).expect("keyboard hook");
+        input::start();
         // config file watcher: reload bindings when the app saves
         std::thread::spawn(|| { let mut last = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();
             loop { std::thread::sleep(std::time::Duration::from_millis(500)); let m = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();
-                if m != last { last = m; let c = Config::load(); load_bindings(&c); worker::send(Cmd::Reload); } } });
+                if m != last { last = m; worker::send(Cmd::Reload); } } });
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
     }

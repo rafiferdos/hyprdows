@@ -1,6 +1,6 @@
 [package]
 name = "hyprdows"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 description = "Hyprdows engine: Hyprland-style animated virtual desktop switching for Windows 11"
 
@@ -19,7 +19,7 @@ features = [
  "Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging",
  "Win32_UI_Shell","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading","Win32_System_Registry",
  "Win32_System_Pipes","Win32_Storage_FileSystem","Win32_System_IO","Win32_Security","Win32_Media_Audio_XAudio2","Win32_Media_Audio",
- "Win32_System_Performance","Win32_Media_Multimedia",
+ "Win32_System_Performance","Win32_Media_Multimedia","Win32_UI_Input","Win32_System_RemoteDesktop","Win32_System_SystemInformation",
 ]
 
 [profile.release]

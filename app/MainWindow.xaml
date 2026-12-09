@@ -3,7 +3,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.0" IsBackButtonVisible="False" IsPaneToggleButtonVisible="True" PaneToggleRequested="OnPaneToggle"/>
+    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.0.1" IsBackButtonVisible="False" IsPaneToggleButtonVisible="True" PaneToggleRequested="OnPaneToggle"/>
     <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
                     IsPaneToggleButtonVisible="False" OpenPaneLength="232" CompactPaneLength="52" SelectionChanged="OnNav">
       <NavigationView.MenuItems>

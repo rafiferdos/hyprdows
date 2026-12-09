@@ -20,9 +20,15 @@ public sealed class GeneralPage : Page
                 var d = new ContentDialog { Title = "Reset all settings?", Content = "This restores shortcuts, animation, sound and behavior to their defaults.", PrimaryButtonText = "Reset", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot };
                 if (await d.ShowAsync() == ContentDialogResult.Primary) { AppState.Reset(); App.Main!.Show(new GeneralPage()); }
             }, "")));
+            b.Children.Add(Ui.Section("Diagnostics"));
+            var s0 = AppState.Status;
+            string diag = s0 == null ? "Engine not connected." : $"Engine {s0.Version} · keyboard hook {(s0.HookInstalled ? "installed" : "NOT installed")} ({s0.HookReinstalls} recoveries) · audio {(s0.Audio ? "ok" : (string.IsNullOrEmpty(s0.AudioError) ? "unavailable" : s0.AudioError))} · animator {(s0.Animator ? "on" : "off")}" + (string.IsNullOrEmpty(s0.LastError) ? "" : $" · last error: {s0.LastError}");
+            b.Children.Add(Ui.Card("", "Engine status", diag, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = {
+                Ui.Btn("Test sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = AppState.Cfg.Sound.Pack }), ""),
+                Ui.Btn("Open log", () => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(AppState.Dir, "engine.log")) { UseShellExecute = true }); } catch { } }, "") } }));
             b.Children.Add(Ui.Section("About"));
             var st = AppState.Status;
-            b.Children.Add(Ui.Card("", "Hyprdows 2.0", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
+            b.Children.Add(Ui.Card("", "Hyprdows 2.0.1", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
                 new HyperlinkButton { Content = "GitHub", NavigateUri = new Uri("https://github.com/rafiferdos/hyprdows") }));
         });
     }

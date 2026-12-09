@@ -9,7 +9,7 @@ public sealed class EngineClient
 {
     public event Action? Changed;
     public bool Connected { get; private set; }
-    NamedPipeClientStream? _pipe;
+    NamedPipeClientStream? _pipe;           // commands, app -> engine
     DispatcherQueue? _dq;
     readonly object _w = new();
 
@@ -17,16 +17,20 @@ public sealed class EngineClient
 
     void Raise() => _dq?.TryEnqueue(() => Changed?.Invoke());
 
+    /// Two pipes (see engine/src/ipc.rs): events are read from \\.\pipe\hyprdows-events, commands are written to \\.\pipe\hyprdows.
     async Task Loop()
     {
         while (true)
         {
             try
             {
-                _pipe = new NamedPipeClientStream(".", "hyprdows", PipeDirection.InOut, PipeOptions.Asynchronous);
-                await _pipe.ConnectAsync(1500);
+                using var ev = new NamedPipeClientStream(".", "hyprdows-events", PipeDirection.In, PipeOptions.Asynchronous);
+                await ev.ConnectAsync(1500);
+                using var cmd = new NamedPipeClientStream(".", "hyprdows", PipeDirection.InOut, PipeOptions.None);
+                await cmd.ConnectAsync(1500);
+                _pipe = cmd;
                 Connected = true; Raise();
-                using var r = new StreamReader(_pipe);
+                using var r = new StreamReader(ev);
                 string? line;
                 while ((line = await r.ReadLineAsync()) != null)
                 {
@@ -35,17 +39,22 @@ public sealed class EngineClient
                         using var d = JsonDocument.Parse(line);
                         var e = d.RootElement;
                         if (e.TryGetProperty("idx", out var idx))
+                        {
+                            string Str(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                            bool Bool(string k, bool def) => e.TryGetProperty(k, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : def;
+                            int Int(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
                             AppState.Status = new EngineStatus(idx.GetInt32(), e.GetProperty("count").GetInt32(),
                                 e.GetProperty("names").EnumerateArray().Select(x => x.GetString() ?? "").ToArray(),
-                                e.GetProperty("fps").GetDouble(), e.GetProperty("paused").GetBoolean(), e.GetProperty("version").GetString() ?? "",
-                                e.GetProperty("animator").GetBoolean(), e.GetProperty("audio").GetBoolean());
-                        Raise();
+                                e.GetProperty("fps").GetDouble(), Bool("paused", false), Str("version"), Bool("animator", false), Bool("audio", false),
+                                Bool("engine_enabled", true), Bool("hook_installed", true), Int("hook_reinstalls"), Str("last_error"), Str("audio_error"));
+                            Raise();
+                        }
                     }
                     catch { }
                 }
             }
             catch { }
-            Connected = false; AppState.Status = null; Raise();
+            _pipe = null; Connected = false; AppState.Status = null; Raise();
             TryStartEngine();
             await Task.Delay(1500);
         }

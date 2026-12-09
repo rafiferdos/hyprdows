@@ -10,6 +10,7 @@ public sealed class OverviewPage : Page
     readonly TextBlock _big = new(), _name = new(), _of = new(), _stats = new();
     readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal, Spacing = 12 };
     readonly InfoBar _bar = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Title = "Engine isn't running", Message = "Hotkeys and animations are off until it starts." };
+    readonly InfoBar _err = new() { IsClosable = false, Severity = InfoBarSeverity.Error, Title = "Hyprdows hit a problem" };
     readonly List<Border> _cards = new();
     int _built = -1;
 
@@ -22,6 +23,7 @@ public sealed class OverviewPage : Page
         Content = Ui.Page("Overview", "Your desktops at a glance. Click one to jump there.", b =>
         {
             b.Children.Add(_bar);
+            b.Children.Add(_err);
             _big.FontSize = 112; _big.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; _big.Foreground = new SolidColorBrush(Colors.White);
             _name.FontSize = 24; _name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; _name.Foreground = new SolidColorBrush(Colors.White);
             _of.Foreground = new SolidColorBrush(Color(0xCC, 0xFF, 0xFF, 0xFF)); _stats.Foreground = _of.Foreground;
@@ -49,8 +51,8 @@ public sealed class OverviewPage : Page
             b.Children.Add(Ui.Card("", "Engine", "Hotkeys, animations and sounds. Turn off to hand Win+number back to Windows.", Ui.Toggle(c.EngineEnabled, v => { c.EngineEnabled = v; AppState.Save(); })));
             b.Children.Add(Ui.Card("", "Animation", "How desktops switch.", Ui.Combo(["Hyprdows (GPU slide-through)", "Windows native", "Off (instant)"], c.Animation.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { c.Animation.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 260)));
             b.Children.Add(Ui.Card("", "Sound pack", "Switch sounds.", Ui.Combo(["Detent", "Glass", "Air", "Pebble", "Off"], Array.IndexOf(new[] { "detent", "glass", "air", "pebble", "off" }, c.Sound.Pack), i => { c.Sound.Pack = new[] { "detent", "glass", "air", "pebble", "off" }[i]; AppState.Save(); }, 260)));
-            b.Children.Add(Ui.Card("", "Try it", "Plays a real animated switch to the next desktop and back.",
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Btn("Preview switch", () => AppState.Engine.Send(new { cmd = "preview" }), "", true), Ui.Btn("Preview sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = c.Sound.Pack }), "") } }));
+            b.Children.Add(Ui.Card("", "Preview the animation", "Switches to the next desktop with your current animation, then back.", Ui.Btn("Preview switch", () => AppState.Engine.Send(new { cmd = "preview" }), "", true)));
+            b.Children.Add(Ui.Card("", "Test the sound", "Plays the selected pack once (tick, then landing). Nothing switches.", Ui.Btn("Play sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = c.Sound.Pack }), "")));
         });
         Loaded += (_, _) => { AppState.Engine.Changed += Refresh; Refresh(); };
         Unloaded += (_, _) => AppState.Engine.Changed -= Refresh;
@@ -62,12 +64,14 @@ public sealed class OverviewPage : Page
     {
         var st = AppState.Status;
         _bar.IsOpen = !AppState.Engine.Connected;
+        var problem = st == null ? "" : !string.IsNullOrEmpty(st.LastError) ? st.LastError : !string.IsNullOrEmpty(st.AudioError) ? "Sound: " + st.AudioError : !st.HookInstalled ? "The keyboard hook is not installed. Hyprdows is trying to restore it." : !st.EngineEnabled ? "" : "";
+        _err.Message = problem; _err.IsOpen = problem.Length > 0;
         if (st == null) { _big.Text = "–"; _name.Text = "Engine offline"; _of.Text = ""; _stats.Text = ""; return; }
         _big.Text = (st.Idx + 1).ToString();
         var nm = st.Idx < st.Names.Length ? st.Names[st.Idx] : "";
         _name.Text = string.IsNullOrWhiteSpace(nm) ? $"Desktop {st.Idx + 1}" : nm;
         _of.Text = $"{st.Idx + 1} of {st.Count} desktops";
-        _stats.Text = $"{(st.Paused ? "paused · " : "")}animator {(st.Animator ? "on" : "off")} · audio {(st.Audio ? "on" : "off")}" + (st.Fps > 0 ? $" · last switch {st.Fps:0} fps" : "");
+        _stats.Text = $"{(st.Paused ? "paused · " : "")}{(st.EngineEnabled ? "" : "engine off · ")}animator {(st.Animator ? "on" : "off")} · audio {(st.Audio ? "on" : "off")} · keys {(st.HookInstalled ? "ok" : "down")}" + (st.HookReinstalls > 0 ? $" ({st.HookReinstalls} recoveries)" : "") + (st.Fps > 0 ? $" · last switch {st.Fps:0} fps" : "");
         if (_built != st.Count)
         {
             _built = st.Count; _strip.Children.Clear(); _cards.Clear();
