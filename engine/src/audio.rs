@@ -69,6 +69,31 @@ pub fn synth(name: &str) -> Option<Pack> {
 /// Perceptual volume curve: a linear slider feels far too quiet in its lower half.
 pub fn gain(v: f32) -> f32 { v.clamp(0.0, 1.0).powf(0.6) }
 
+/// Writes 16-bit mono PCM WAV files of every pack (single sounds + a 1->3 style sequence) for the docs.
+pub fn export_wavs(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let wav = |name: &str, x: &[f32]| -> std::io::Result<()> {
+        let mut b = Vec::with_capacity(44 + x.len() * 2);
+        let n = (x.len() * 2) as u32;
+        b.extend(b"RIFF"); b.extend((36 + n).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend(1u16.to_le_bytes()); b.extend(1u16.to_le_bytes());
+        b.extend((SR as u32).to_le_bytes()); b.extend((SR as u32 * 2).to_le_bytes()); b.extend(2u16.to_le_bytes()); b.extend(16u16.to_le_bytes()); b.extend(b"data"); b.extend(n.to_le_bytes());
+        for v in x { b.extend(((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()); }
+        std::fs::write(dir.join(name), b)
+    };
+    let pitch = |x: &[f32], st: f32| -> Vec<f32> { let r = 2f32.powf(st / 12.0); (0..(x.len() as f32 / r) as usize).map(|i| { let p = i as f32 * r; let a = p as usize; let f = p - a as f32; x[a] * (1.0 - f) + x.get(a + 1).copied().unwrap_or(0.0) * f }).collect() };
+    for name in PACKS {
+        let p = synth(name).unwrap();
+        wav(&format!("{name}-tick.wav"), &p.tick)?;
+        wav(&format!("{name}-land.wav"), &p.land)?;
+        // what a 1 -> 3 jump sounds like: tick, higher tick, landing
+        let (t1, t2) = (pitch(&p.tick, 1.0), pitch(&p.tick, 1.7));
+        let mut seq = vec![0.0f32; (SR * 0.62) as usize];
+        for (at, snd, g) in [(0.0, &t1, 0.75f32), (0.11, &t2, 0.75), (0.24, &p.land, 1.0)] { let o = (at * SR) as usize; for (i, v) in snd.iter().enumerate() { if o + i < seq.len() { seq[o + i] += v * g; } } }
+        wav(&format!("{name}-jump-1-to-3.wav"), &seq)?;
+    }
+    Ok(())
+}
+
 pub const PACKS: [&str; 4] = ["detent", "glass", "air", "pebble"];
 
 pub struct Audio {

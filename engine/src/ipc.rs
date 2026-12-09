@@ -78,6 +78,7 @@ fn client(file: File) {
             "pause" => { worker::PAUSED.store(v["on"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::SeqCst); }
             "status" => { let s = worker::STATUS.lock().unwrap().clone(); let _ = writeln!(reader.get_mut(), "{s}"); }
             "debug" => { let r = crate::input::debug(v["what"].as_str().unwrap_or("")); let _ = writeln!(reader.get_mut(), "{}", serde_json::json!({"debug": r})); }
+            "dump_frame" => worker::send(Cmd::DumpFrame(v["path"].as_str().unwrap_or("frame.bmp").to_string())),
             "quit" => std::process::exit(0),
             _ => {}
         }

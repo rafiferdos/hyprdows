@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Debug, Clone)]
-pub enum Cmd { Goto(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String) }
+pub enum Cmd { Goto(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String) }
 
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
@@ -172,6 +172,7 @@ impl Worker {
             }
             Cmd::Preview => { let cur = self.vd.current()?; let n = self.vd.count()?; let t = if cur + 1 < n { cur + 1 } else { cur.saturating_sub(1) }; if t != cur { self.go_inner(t, false)?; std::thread::sleep(Duration::from_millis(300)); self.go_inner(cur, false)?; } }
             Cmd::Rename(i, n) => { self.vd.set_name(i, &n)?; self.last_sig.clear(); }
+            Cmd::DumpFrame(p) => { if let Some(a) = self.anim.as_mut() { a.dump_last(&p)?; crate::config::log(&format!("dumped cached frame to {p}")); } }
             Cmd::Quit => {}
         }
         Ok(())
@@ -264,7 +265,7 @@ impl Worker {
     fn publish(&mut self, idx: usize, count: usize, err: &str) {
         self.last_names = Instant::now();
         let names: Vec<String> = self.vd.desktops().map(|ds| ds.iter().map(|d| self.vd.name(d)).collect()).unwrap_or_default();
-        let s = serde_json::json!({"event":"desktop_changed","idx":idx,"count":count,"names":names,"fps":self.last_fps,"paused":PAUSED.load(Ordering::SeqCst),"version":"2.0.1",
+        let s = serde_json::json!({"event":"desktop_changed","idx":idx,"count":count,"names":names,"fps":self.last_fps,"paused":PAUSED.load(Ordering::SeqCst),"version":"2.0.2",
             "animator":self.anim.is_some(),"audio":self.audio.is_some() && self.audio_err.is_empty(),"audio_error":self.audio_err,
             "engine_enabled":self.cfg.engine_enabled,"hook_installed":crate::input::installed(),"hook_reinstalls":crate::input::REINSTALLS.load(Ordering::Relaxed),"last_error":err}).to_string();
         *STATUS.lock().unwrap() = s.clone();

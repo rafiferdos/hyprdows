@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What did you do, what did you expect, what happened instead }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Hyprdows version, description: "General → About (for example 2.0.2)" }
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes: { label: Windows build, description: "Run winver (for example 11 24H2, build 26100)" }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: engine.log (last ~30 lines)
+      description: "%APPDATA%\Hyprdows\engine.log. Each Win+key press is logged with the action chosen. Check it for anything private before pasting."
+      render: text
+  - type: textarea
+    id: setup
+    attributes: { label: Setup, description: "Monitors, HDR, other hotkey or keyboard tools running (for example Wispr Flow, AutoHotkey, PowerToys)" }

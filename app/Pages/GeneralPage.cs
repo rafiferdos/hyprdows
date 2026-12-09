@@ -28,7 +28,7 @@ public sealed class GeneralPage : Page
                 Ui.Btn("Open log", () => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(AppState.Dir, "engine.log")) { UseShellExecute = true }); } catch { } }, "") } }));
             b.Children.Add(Ui.Section("About"));
             var st = AppState.Status;
-            b.Children.Add(Ui.Card("", "Hyprdows 2.0.1", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
+            b.Children.Add(Ui.Card("", "Hyprdows 2.0.2", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
                 new HyperlinkButton { Content = "GitHub", NavigateUri = new Uri("https://github.com/rafiferdos/hyprdows") }));
         });
     }

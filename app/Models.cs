@@ -62,7 +62,7 @@ public record EngineStatus(int Idx, int Count, string[] Names, double Fps, bool 
 public static class AppState
 {
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true, PropertyNameCaseInsensitive = true };
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hyprdows");
+    public static string Dir => Environment.GetEnvironmentVariable("HYPRDOWS_CONFIG_DIR") is { Length: > 0 } d ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hyprdows");
     public static string ConfigPath => Path.Combine(Dir, "config.json");
     public static Config Cfg { get; set; } = Load();
     public static EngineClient Engine { get; } = new();

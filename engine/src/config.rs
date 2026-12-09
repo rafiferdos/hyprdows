@@ -88,6 +88,7 @@ impl Default for Config {
 }
 
 pub fn dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("HYPRDOWS_CONFIG_DIR") { return PathBuf::from(d); } // portable mode / dev
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
     PathBuf::from(base).join("Hyprdows")
 }

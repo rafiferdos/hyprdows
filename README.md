@@ -1,112 +1,151 @@
-# Hyprdows 2: Hyprland-style Virtual Desktop Switcher for Windows 11 (Win+1–9, GPU slide animation, sounds)
+<h1 align="center">Hyprdows</h1>
+<p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with a GPU slide-through animation, satisfying switch sounds, and a native WinUI 3 settings app.</p>
 
-**Hyprdows** turns Windows 11 virtual desktops into Hyprland / i3 / sway-style workspaces. Press **Win + 1 … 9** to jump to a desktop, **Win + Shift + N** to send the active window there, and watch desktops **slide through each other in one smooth motion**: going from desktop 1 to 3 shows desktop 2 flying past, instead of Windows' step-by-step animation. Every switch has a short, satisfying sound, and everything is configurable in a native **WinUI 3** settings app with Mica, Fluent controls and a live curve editor.
+<p align="center">
+  <a href="https://github.com/rafiferdos/hyprdows/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rafiferdos/hyprdows?style=flat-square&color=5C7CFA"></a>
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11%2024H2%2B-0078D4?style=flat-square&logo=windows11&logoColor=white">
+  <img alt="Rust engine" src="https://img.shields.io/badge/engine-Rust-DEA584?style=flat-square&logo=rust&logoColor=black">
+  <img alt="WinUI 3 app" src="https://img.shields.io/badge/app-WinUI%203-8E3CD6?style=flat-square">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/rafiferdos/hyprdows?style=flat-square"></a>
+</p>
 
-- **Engine: Rust.** Low-level keyboard hook, Direct3D 11 + DXGI Desktop Duplication animator, XAudio2 synthesized sounds.
-- **App: WinUI 3 (Windows App SDK).** Native Windows 11 look, real animations, every setting exposed.
-- Open source, MIT.
+<p align="center">
+  <img src="docs/img/hero.gif" alt="Pressing Win+4 on Windows 11: desktops 2, 3 and 4 slide past in one smooth motion, then Win+2 slides back" width="760">
+</p>
+
+<p align="center"><sub>Real recording of the engine: <b>Win + 4</b> from desktop 2 slides through desktop 3 in one continuous motion, then <b>Win + 2</b> slides back.</sub></p>
+
+---
+
+## Why Hyprdows
+
+Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switch animation steps through each desktop one by one. If you came from Hyprland, i3 or sway you expect **Win+3 to take you to workspace 3, directly, with a motion that feels good**. Hyprdows does that:
+
+- **Win + 1 … 9** jumps straight to the desktop, creating it if needed.
+- **Slide-through animation:** going 1 → 3 shows desktop 2 flying past in a single GPU-drawn slide along a bezier curve you can edit, instead of Windows' stepwise animation.
+- **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Four synthesized packs.
+- **Everything configurable in a native app**, with live curve preview, rebindable shortcuts and per-desktop settings.
 
 ## Features
 
 | | |
 |---|---|
-| **Win+1…9** | Jump to desktop N. Missing desktops are created on demand. |
-| **Slide-through animation** | Hyprland-style: one continuous GPU slide along your bezier curve; intermediate desktops fly past at peak speed. Horizontal or vertical. |
-| **Native mode** | Prefer Windows' own animation? One click. Or turn animation off. |
-| **Sounds** | Procedurally synthesized packs (Detent, Glass, Air, Pebble). One soft tick per desktop passed, then a landing thock. Pitch and stereo pan follow the direction. |
-| **Win+Shift+1…9** | Move the active window to desktop N and follow it. |
-| **Back-and-forth** | Win+N on the current desktop returns to the previous one. **Win+\`** toggles the last desktop. |
-| **Smart focus** | After a switch, a window on the new desktop gets focus so you can type immediately. |
-| **Pin to all desktops** | Win+Shift+P. |
-| **Launch on empty** | Bind an app to a desktop; switching to it while empty starts it. |
-| **Tray indicator** | Shows the current desktop number, in sync with Win+Tab and Ctrl+Win+Arrow too. |
-| **Rebindable shortcuts** | Conflict warnings for Wispr Flow's Ctrl+Win / Alt+Win combos and for duplicates. |
-| **Desktop names** | Rename desktops from the app. |
-| **Fullscreen-safe** | Skips the custom overlay when a fullscreen app or game is in front. |
+| ⌨️ **Win+1…9** | Switch desktop. On the desktop you're already on it jumps back to the previous one (back-and-forth). **Win+\`** toggles the last desktop. |
+| 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
+| 🎞️ **GPU slide-through** | Hyprland-style continuous slide, horizontal or vertical, any bezier curve, duration and "extra time per desktop passed". Or Windows' native animation, or none. |
+| 🔊 **Switch sounds** | Detent, Glass, Air and Pebble packs, with volume, pitch, tick and stereo-pan controls. Samples below. |
+| 🎯 **Smart focus** | After a switch a window on the new desktop gets focus, so you can type immediately. |
+| 🚀 **Launch on empty** | Bind an app to a desktop; switching to it while empty starts it. |
+| 🔢 **Tray indicator** | Shows the current desktop number, in sync with Win+Tab and Ctrl+Win+Arrow too. |
+| 🛡️ **Plays nicely** | Claims only the exact combos you bind, so Ctrl+Win / Alt+Win tools (for example Wispr Flow) keep working. Pause or turn off to hand Win+number back to Windows instantly. |
+| 🩺 **Self-healing** | Re-installs its keyboard hook if Windows drops it, recovers after an Explorer restart, logs every decision to `engine.log`. |
 
-## How the animation works
+## The app
 
-1. A topmost overlay window, excluded from screen capture, shows a pixel-identical copy of the current desktop.
-2. Hyprdows switches desktops **instantly** underneath it. The new desktop is captured with DXGI Desktop Duplication about 10 ms later.
-3. A strip of `[old, cached intermediate desktops…, new]` slides through the overlay along a single cubic-bezier curve (default: Hyprland-like ease-out-quint, 320 ms).
-4. The overlay disappears, seamless because its last frame equals the live desktop.
+<p align="center">
+  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: current desktop, desktop switcher, quick settings and preview buttons" width="49%">
+  <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: duration, slide-through toggle, draggable bezier curve editor and live preview" width="49%">
+</p>
 
-The overlay draws with GPU copies only (no shaders), and frame pacing follows vsync.
+A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls, system accent colour and light/dark theme.
 
-## Sound design
+<p align="center">
+  <img src="docs/img/animation-editor.gif" alt="Live preview in the animation editor: tiles slide 1, 2, 3 along the bezier curve" width="640">
+</p>
 
-Researched against [Material Design's sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html), its [sound attributes](https://m2.material.io/design/sound/sound-attributes.html), and [notification-sound design write-ups](https://medium.com/@fivepointseven/how-to-design-a-pleasant-alert-sound-2ddf7a9724de): UI sounds should be very short (about 40–160 ms), have a soft transient so headphones aren't startled, stay neutral in tone, be repeatable, and sit at a restrained volume (default 45%). The default pack is a detent-wheel metaphor: a soft notch for every desktop you pass and a lower, warmer landing.
+<p align="center"><sub>The Animation page previews your curve live with the same easing solver the engine uses. Drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
+
+<details>
+<summary><b>More screenshots</b> (Shortcuts, Sound, Desktops, Behavior, General)</summary>
+<br>
+<p align="center">
+  <img src="docs/img/app-shortcuts.png" alt="Shortcuts page with every hotkey rebindable" width="49%">
+  <img src="docs/img/app-sound.png" alt="Sound page with four packs, volume, pitch, tick and stereo controls" width="49%">
+  <img src="docs/img/app-desktops.png" alt="Desktops page: desktop count, names and launch-on-empty apps" width="49%">
+  <img src="docs/img/app-behavior.png" alt="Behavior page: back-and-forth, smart focus, follow moved windows" width="49%">
+  <img src="docs/img/app-general.png" alt="General page: autostart, theme, diagnostics and about" width="49%">
+</p>
+</details>
+
+## Sounds
+
+Each sound is synthesized at startup (no sample files, no licensing). Design rules from Material Design's [sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html) and [attributes](https://m2.material.io/design/sound/sound-attributes.html): very short (40–160 ms), soft transient so headphones aren't startled, neutral tone, repeatable, restrained volume. A jump from desktop 1 to 3 plays tick, a slightly higher tick, then the landing.
+
+| Pack | Character | Listen |
+|---|---|---|
+| **Detent** (default) | A soft mechanical notch per desktop, then a warm landing | [tick](docs/sounds/detent-tick.wav) · [landing](docs/sounds/detent-land.wav) · [1→3](docs/sounds/detent-jump-1-to-3.wav) |
+| **Glass** | Bright glass-bell ticks, longer shimmering landing | [tick](docs/sounds/glass-tick.wav) · [landing](docs/sounds/glass-land.wav) · [1→3](docs/sounds/glass-jump-1-to-3.wav) |
+| **Air** | Fine band-limited whoosh that follows the motion | [tick](docs/sounds/air-tick.wav) · [landing](docs/sounds/air-land.wav) · [1→3](docs/sounds/air-jump-1-to-3.wav) |
+| **Pebble** | Tiny pitch-dropping pops | [tick](docs/sounds/pebble-tick.wav) · [landing](docs/sounds/pebble-land.wav) · [1→3](docs/sounds/pebble-jump-1-to-3.wav) |
+
+The samples are exported straight from the engine (`hyprdows-engine.exe --export-sounds <dir>`).
 
 ## Install
 
-Requires **Windows 11 (24H2 or newer interface layout)**.
+Requires **Windows 11 24H2 or newer** (the virtual desktop interface layout it uses).
+
+**From a release:** download `Hyprdows-x.y.z-win-x64.zip` from [Releases](https://github.com/rafiferdos/hyprdows/releases/latest), extract it and run `install.ps1`. It is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows.
+
+**From source** (Rust + .NET 10 SDK):
 
 ```powershell
 git clone https://github.com/rafiferdos/hyprdows.git
 cd hyprdows
-.\build.ps1      # needs Rust (cargo) and the .NET 10 SDK
-.\install.ps1    # installs to %LOCALAPPDATA%\Hyprdows, starts engine + app
+.\build.ps1
+.\install.ps1
 ```
 
-Or download the zip from the [Releases](https://github.com/rafiferdos/hyprdows/releases) page, extract it and run `install.ps1`. The release is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK, so nothing else needs installing).
+The engine lives in the tray. Open the settings from the Start menu or by double-clicking the tray icon.
 
-The engine runs in the background (tray icon) and starts with Windows. Open **Hyprdows** from the Start menu or by double-clicking the tray icon.
-
-## Usage
+## Shortcuts
 
 | Shortcut | Action |
-|----------|--------|
-| `Win + 1` – `9` | Switch to desktop N (jumps back if already there) |
-| `Win + Shift + 1` – `9` | Move active window to desktop N and follow |
-| `Win + \`` | Toggle last desktop |
-| `Win + Shift + P` | Pin / unpin window on all desktops |
-| `Win + Shift + ←/→` | Previous / next desktop |
+|---|---|
+| `Win + 1` – `9` | Go to desktop N (creates it if missing). On the current desktop: back to the previous one |
+| `Win + Shift + 1` – `9` | Move the active window to desktop N and follow it |
+| `Win + \`` | Toggle to the last desktop |
+| `Win + Shift + P` | Pin / unpin the window on all desktops |
+| `Win + Shift + ←` / `→` | Previous / next desktop |
 
-All shortcuts can be changed in the app. They replace the taskbar's Win+number app launcher while the engine runs; turn the engine off from the Overview page or the tray to get that back.
+All are rebindable (Shortcuts page) and replace the taskbar's Win+number launcher while the engine runs; turn the engine off from Overview or the tray to get it back. Full list of settings: [docs/CONFIG.md](docs/CONFIG.md).
 
-## Architecture
+## How it works
 
-```
-engine/  Rust, hyprdows-engine.exe: keyboard hook, virtual desktop COM, GPU animator, audio, tray, IPC
-app/     C# WinUI 3, Hyprdows.exe: settings UI (talks to the engine over \\.\pipe\hyprdows)
-legacy/  v1 AutoHotkey script
-```
-
-Settings live in `%APPDATA%\Hyprdows\config.json`; the engine reloads them when the file changes. The app talks to the engine over two named pipes (`\.\pipe\hyprdows` for commands, `\.\pipe\hyprdows-events` for status), and the engine never blocks on the app.
+An opaque overlay shows the old desktop, the desktop is switched instantly underneath, the new one is captured about 10 ms later, and a strip of `[old, intermediates, new]` is slid through the overlay along one bezier curve. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Troubleshooting
 
-Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (General → Diagnostics → Open log). Each Win+key press is logged with the modifiers it saw and the action it chose (only while Win is held; other keys are never logged).
+Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (General → Diagnostics → Open log). Each Win+key press is logged with the modifiers it saw and the action it chose, only while Win is held; other keys are never logged.
 
-- **Win+N does nothing:** check General → Diagnostics. The engine re-installs its keyboard hook automatically if Windows removes it (it watches Raw Input for keys the hook missed), and it re-acquires the shell interfaces after an Explorer restart or sleep. The log says when it did.
-- **Modifier state:** Windows' own key state is the source of truth, so a lost key-up can't leave Shift/Ctrl "stuck".
+- **Win+N does nothing:** open General → Diagnostics. The engine reinstalls its hook automatically if Windows removes it and reacquires the shell interfaces after an Explorer restart; the log says when.
 - **No sound:** Sound → Play, or General → Test sound. A failing XAudio2 call is shown in the app and logged.
-- **Turn it off temporarily:** the Engine switch on Overview or the tray's Pause releases Win+number back to Windows immediately.
+- **Turn it off temporarily:** the Engine switch on Overview or the tray's Pause releases Win+number immediately.
 
-`hyprdows-engine.exe --selftest` switches desktops through the custom animator, checks the frame rate, back-and-forth, native and instant modes. `cargo test` covers hotkey parsing, the bezier solver, config round-trip and sound sanity.
+## Known limits
 
-## Compatibility and limits
-
-- Tested on Windows 11 Insider build 26300, single 1920×1080 monitor. Other builds and multi-monitor setups are untested; the animator currently draws on the primary monitor only.
-- The virtual desktop COM interfaces are **undocumented** and can change between Windows builds. If that happens the engine can't start, and the reason is written to `engine.log`; updating the GUIDs/vtable slots in `engine/src/vd.rs` fixes it.
-- Intermediate desktops fly past as the last snapshot Hyprdows saw of them (or the destination if it hasn't seen them yet), so live video on a passed-over desktop appears frozen for that moment.
-- The animator expects an SDR display (BGRA8). HDR desktops fall back to Windows' native animation.
-- Moving or pinning elevated windows isn't possible from a non-elevated process.
-- The engine uses about 50 MB of RAM, and the app about 170 MB while it is open.
+- Tested on Windows 11 Insider build 26300 with one 1920×1080 monitor. The animation currently draws on the primary monitor only; HDR displays fall back to Windows' native animation. Other builds and multi-monitor setups are untested.
+- The virtual desktop COM interfaces are **undocumented** and can change between Windows builds; if one does, the engine reports it in `engine.log`.
+- Desktops you pass over show their last snapshot (frozen), and a desktop you have never visited shows the destination instead.
+- Elevated windows can't be moved or pinned from a non-elevated process.
+- Engine ≈ 50 MB RAM; the settings app ≈ 170 MB while open.
 
 ## FAQ
 
 **How do I switch virtual desktops with Win+number on Windows 11?** Install Hyprdows. Windows has no built-in Win+number desktop switch.
 
-**How do I get a Hyprland-style workspace animation on Windows?** Hyprdows draws the slide itself, so moving across several desktops shows each one passing by in one continuous motion.
+**How do I get Hyprland-style workspace animations on Windows?** Hyprdows draws the slide itself, so moving across several desktops shows each one passing in one continuous motion.
 
-**Does it work with Wispr Flow or other hotkey tools?** It only claims the exact combos you bind (plain Win+key and Win+Shift+key by default), so Ctrl+Win and Alt+Win shortcuts keep working. The app warns when a binding collides with them.
+**Does it work with Wispr Flow, PowerToys or AutoHotkey?** It only claims the exact combos you bind (plain Win+key and Win+Shift+key by default), so Ctrl+Win and Alt+Win shortcuts are untouched. Another tool that grabs the same combos will conflict.
 
-**Is it a tiling window manager?** No, only workspace switching and window moves.
+**Is it a tiling window manager?** No: workspace switching, window moves and pinning only.
 
-## Related
+## Contributing
 
-[VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and [MScholtes/VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) are useful references. Hyprdows uses the interface layout documented in the MScholtes project. Inspired by [Hyprland](https://hypr.land/)'s workspace animations.
+Issues and PRs are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). The history of changes is in [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+Interface layout of the undocumented virtual desktop API: [MScholtes/VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) and [Ciantic/VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor). Inspired by [Hyprland](https://hypr.land/)'s workspace animations.
 
 ## License
 

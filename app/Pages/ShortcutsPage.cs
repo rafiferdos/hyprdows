@@ -71,14 +71,18 @@ public sealed class ShortcutsPage : Page
         Content = Ui.Page("Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
         {
             b.Children.Add(Ui.Card("", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P and Win+Shift+←/→.", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "")));
-            string? group = null;
-            foreach (var s in AppState.Cfg.Shortcuts)
+            static string GroupOf(Shortcut s) => s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
+            foreach (var group in new[] { "Switch desktop", "Move window", "Other" })
             {
-                var g = s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
-                if (g != group) { group = g; b.Children.Add(Ui.Section(g)); }
-                var btn = new Button { Content = s.Keys, MinWidth = 170 };
-                var sc = s; btn.Click += async (_, _) => await Capture(sc, btn);
-                b.Children.Add(Ui.Card("", Friendly(s.Action), "", btn));
+                var items = AppState.Cfg.Shortcuts.Where(s => GroupOf(s) == group).ToList();
+                if (items.Count == 0) continue;
+                b.Children.Add(Ui.Section(group));
+                foreach (var s in items)
+                {
+                    var btn = new Button { Content = s.Keys, MinWidth = 170 };
+                    var sc = s; btn.Click += async (_, _) => await Capture(sc, btn);
+                    b.Children.Add(Ui.Card("", Friendly(s.Action), "", btn));
+                }
             }
         });
     }

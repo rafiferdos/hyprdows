@@ -1,0 +1,51 @@
+# Configuration reference
+
+Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the `HYPRDOWS_CONFIG_DIR` environment variable). The app edits this file; the engine reloads it within a second of any change, so you can also edit it by hand. Missing keys fall back to their defaults.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `engine_enabled` | `true` | `false` hands every shortcut back to Windows |
+| `desktops` | `9` | Highest N bound to Win+N (1–9) |
+| `back_and_forth` | `true` | Win+N on the current desktop jumps to the previous one |
+| `smart_focus` | `true` | Focus a window on the new desktop after switching |
+| `follow_on_move` | `true` | Win+Shift+N also switches to desktop N |
+| `create_on_demand` | `true` | Create missing desktops up to N |
+| `skip_anim_fullscreen` | `true` | Use Windows' own switch when a fullscreen app is in front |
+| `autostart` | `true` | Start the engine at sign-in (HKCU `Run`) |
+| `animation.mode` | `"hyprdows"` | `"hyprdows"` (GPU slide-through), `"native"`, `"off"` |
+| `animation.style` | `"slide"` | `"slide"` (horizontal) or `"slidevert"` |
+| `animation.duration_ms` | `320` | Base time for one desktop (40–3000) |
+| `animation.bezier` | `[0.23, 1, 0.32, 1]` | Cubic-bezier control points `x1, y1, x2, y2`; y may overshoot |
+| `animation.distance_scale` | `0.35` | Extra duration per desktop passed (fraction of `duration_ms`) |
+| `animation.pass_through` | `true` | Show intermediate desktops flying past; `false` = one direct slide |
+| `sound.pack` | `"detent"` | `detent`, `glass`, `air`, `pebble` or `off` |
+| `sound.volume` | `0.45` | 0–1, perceptual curve |
+| `sound.pitch` | `0` | Semitones, shifts the whole pack |
+| `sound.ticks` | `true` | One tick per desktop passed (off = only the landing sound) |
+| `sound.pan` | `true` | Pan left/right with the direction of travel |
+| `shortcuts` | see below | List of `{ "action": ..., "keys": ... }` |
+| `launch` | `{}` | `{"2": "msedge.exe"}`: command started when you switch to an empty desktop 2 |
+| `theme` | `"system"` | App only: `system`, `light`, `dark` |
+
+## Shortcuts
+
+Actions: `goto:N`, `move:N`, `last`, `pin`, `next`, `prev`. Keys are `Modifier+Modifier+Key`, for example `Win+Shift+3`.
+
+- Modifiers: `Win`, `Shift`, `Ctrl`, `Alt`
+- Keys: `0`–`9`, `A`–`Z`, `F1`–`F24`, `Left`, `Right`, `Up`, `Down`, `Tab`, `Space`, `Enter`, `Escape`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `Semicolon`, `Quote`, `LBracket`, `RBracket`, `Backslash`
+
+Hyprdows only claims the exact modifier set you write, so `Win+1` does not fire for `Win+Shift+1`, and other tools' `Ctrl+Win` or `Alt+Win` shortcuts keep working.
+
+Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last), `Win+Shift+P` (pin), `Win+Shift+Left/Right` (previous/next).
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `HYPRDOWS_CONFIG_DIR` | Use this folder for `config.json` and `engine.log` (app and engine) |
+| `HYPRDOWS_RECORD=1` | Engine only: leave the animation overlay visible to screen recorders and never write the autostart entry |
+
+## Files
+
+- `config.json`: settings
+- `engine.log` (rotates to `engine.log.old` at 1 MB): timestamped engine activity. A Win+key press is logged with the modifiers seen and the action chosen, only while Win is held.

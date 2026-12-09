@@ -33,6 +33,8 @@ pub struct Animator {
     snaps: HashMap<u128, ID3D11Texture2D>,
     hwnd: HWND,
     swap: IDXGISwapChain1,
+    /// HYPRDOWS_RECORD=1: leave the overlay capturable (for screen recordings) and reuse cached desktop snapshots instead of live capture
+    record: bool,
 }
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { DefWindowProcW(h, m, w, l) }
@@ -63,7 +65,8 @@ impl Animator {
             let cls = w!("HyprdowsOverlay");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi.into(), lpszClassName: cls, hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), ..Default::default() });
             let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls, w!("Hyprdows overlay"), WS_POPUP, od.DesktopCoordinates.left, od.DesktopCoordinates.top, w as i32, h as i32, None, None, Some(hi.into()), None).map_err(e)?;
-            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            let record = std::env::var_os("HYPRDOWS_RECORD").is_some();
+            if !record { let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE); }
 
             let factory: IDXGIFactory2 = adapter.GetParent().map_err(e)?;
             let desc = DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
@@ -71,7 +74,7 @@ impl Animator {
             let swap = factory.CreateSwapChainForHwnd(&dev, hwnd, &desc, None, None).map_err(e)?;
             if let Ok(d1) = dev.cast::<IDXGIDevice1>() { let _ = d1.SetMaximumFrameLatency(1); }
 
-            let mut a = Animator { dev, ctx, out1, dup: None, w, h, last: last.ok_or("no tex")?, have_last: false, snaps: HashMap::new(), hwnd, swap };
+            let mut a = Animator { dev, ctx, out1, dup: None, w, h, last: last.ok_or("no tex")?, have_last: false, snaps: HashMap::new(), hwnd, swap, record };
             a.ensure_dup()?;
             Ok(a)
         }
@@ -108,6 +111,25 @@ impl Animator {
                 }
                 Err(e) => { if e.code() == DXGI_ERROR_ACCESS_LOST { self.dup = None; } false }
             }
+        }
+    }
+
+    /// Debug: write the cached latest desktop frame to a 32-bit BMP (used to inspect what the animator really captured).
+    pub fn dump_last(&mut self, path: &str) -> std::result::Result<(), String> {
+        self.warm();
+        unsafe {
+            let mut d = D3D11_TEXTURE2D_DESC::default(); self.last.GetDesc(&mut d);
+            d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            let mut st = None; self.dev.CreateTexture2D(&d, None, Some(&mut st)).map_err(|e| e.to_string())?; let st = st.ok_or("no staging")?;
+            self.ctx.CopyResource(&st, &self.last);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default(); self.ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).map_err(|e| e.to_string())?;
+            let (w, h) = (d.Width as usize, d.Height as usize);
+            let mut out = Vec::with_capacity(54 + w * h * 4);
+            out.extend(b"BM"); out.extend(((54 + w * h * 4) as u32).to_le_bytes()); out.extend([0u8; 4]); out.extend(54u32.to_le_bytes());
+            out.extend(40u32.to_le_bytes()); out.extend((w as i32).to_le_bytes()); out.extend((-(h as i32)).to_le_bytes()); out.extend(1u16.to_le_bytes()); out.extend(32u16.to_le_bytes()); out.extend([0u8; 24]);
+            for y in 0..h { out.extend(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4)); }
+            self.ctx.Unmap(&st, 0);
+            std::fs::write(path, out).map_err(|e| e.to_string())
         }
     }
 
@@ -159,11 +181,12 @@ impl Animator {
         }
         // 2. instant switch underneath
         if !switch() { self.hide(); return Err("switch failed".into()); }
-        // 3. wait for the new desktop's first frame (spike: ~10 ms)
+        // 3. wait for the new desktop's first frame (spike: ~10 ms); in record mode the overlay is visible to capture, so use the cache
+        let cached = self.record && self.snaps.contains_key(&to);
         let t0 = Instant::now(); let mut got = false;
-        while t0.elapsed() < Duration::from_millis(90) { if self.grab(4) { got = true; break; } }
-        if !got { self.warm(); }
-        let target = self.store(to);
+        if !cached { while t0.elapsed() < Duration::from_millis(90) { if self.grab(4) { got = true; break; } } }
+        if !got && !cached { self.warm(); }
+        let target = if cached { self.snaps[&to].clone() } else { self.store(to) };
         // 4. strip + animate
         let mut strip = vec![a];
         if cfg.pass_through { for m in mids { strip.push(self.snaps.get(m).cloned().unwrap_or_else(|| target.clone())); } }

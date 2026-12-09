@@ -17,23 +17,32 @@ public static class Ui
         return new ScrollViewer { Content = new Grid { Padding = new Thickness(40, 8, 40, 40), Children = { body } } };
     }
 
-    /// Cards fade + rise into place one after another when the page appears.
+    // A DispatcherQueueTimer is not kept alive by the dispatcher: if nothing references it the GC collects it before it ticks.
+    // (v2.0.0/2.0.1 created one unreferenced timer per row, so rows with longer delays never became visible.)
+    static readonly List<object> Alive = new();
+
+    /// Cards fade + rise into place one after another when the page appears. One timer reveals the rows in order.
     public static void Stagger(IList<UIElement> items)
     {
-        int i = 0;
-        foreach (var el in items.ToList())
+        var list = items.ToList();
+        foreach (var el in list)
         {
             el.Opacity = 0; el.Translation = new Vector3(0, 18, 0);
             el.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
             el.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(520) };
-            var e = el; int delay = 40 + i++ * 45;
-            if (el is FrameworkElement fe)
-                fe.Loaded += (_, _) =>
-                {
-                    var t = fe.DispatcherQueue.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(delay); t.IsRepeating = false;
-                    t.Tick += (_, _) => { e.Opacity = 1; e.Translation = Vector3.Zero; }; t.Start();
-                };
         }
+        if (list.Count == 0) return;
+        var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var timer = dq.CreateTimer(); Alive.Add(timer);
+        int next = 0;
+        timer.Interval = TimeSpan.FromMilliseconds(40); timer.IsRepeating = true;
+        timer.Tick += (t, _) =>
+        {
+            // reveal up to two rows per tick so long lists (shortcuts) don't take seconds; always finish
+            for (int k = 0; k < 2 && next < list.Count; k++, next++) { list[next].Opacity = 1; list[next].Translation = Vector3.Zero; }
+            if (next >= list.Count) { t.Stop(); Alive.Remove(t); }
+        };
+        timer.Start();
     }
 
     public static TextBlock Section(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(2, 14, 0, 2) };

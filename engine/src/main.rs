@@ -23,6 +23,7 @@ use worker::{Cmd, PAUSED, TRAY_HWND};
 
 // ---------- autostart ----------
 pub fn set_autostart(on: bool) {
+    if std::env::var_os("HYPRDOWS_RECORD").is_some() { return; } // recording/dev runs must never touch the user's startup entry
     unsafe {
         let mut k = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), Some(0), KEY_SET_VALUE, &mut k).is_err() { return; }
@@ -143,6 +144,10 @@ fn main() {
     config::log("engine starting");
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     if std::env::args().any(|a| a == "--selftest") { std::process::exit(selftest()); }
+    if let Some(i) = std::env::args().position(|a| a == "--export-sounds") {
+        let dir = std::env::args().nth(i + 1).unwrap_or_else(|| "sounds".into());
+        std::process::exit(match audio::export_wavs(std::path::Path::new(&dir)) { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } });
+    }
     unsafe {
         let _m = CreateMutexW(None, true, w!("Local\\HyprdowsEngine")).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
