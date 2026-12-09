@@ -1,0 +1,176 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AnimCfg {
+    /// "hyprdows" (custom GPU slide), "native" (Windows' own animation) or "off"
+    pub mode: String,
+    /// "slide" or "slidevert"
+    pub style: String,
+    pub duration_ms: u32,
+    pub bezier: [f32; 4],
+    /// extra duration per desktop passed (fraction of duration_ms)
+    pub distance_scale: f32,
+    /// show intermediate desktops flying past (false = one direct slide)
+    pub pass_through: bool,
+}
+impl Default for AnimCfg {
+    fn default() -> Self {
+        Self { mode: "hyprdows".into(), style: "slide".into(), duration_ms: 320, bezier: [0.23, 1.0, 0.32, 1.0], distance_scale: 0.35, pass_through: true }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct SoundCfg {
+    /// "detent" | "glass" | "air" | "pebble" | "off"
+    pub pack: String,
+    pub volume: f32,
+    /// semitones
+    pub pitch: f32,
+    pub ticks: bool,
+    pub pan: bool,
+}
+impl Default for SoundCfg {
+    fn default() -> Self { Self { pack: "detent".into(), volume: 0.45, pitch: 0.0, ticks: true, pan: true } }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Shortcut {
+    /// goto:N | move:N | last | pin | next | prev
+    pub action: String,
+    /// e.g. "Win+Shift+3"
+    pub keys: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub engine_enabled: bool,
+    pub desktops: u32,
+    pub back_and_forth: bool,
+    pub smart_focus: bool,
+    pub follow_on_move: bool,
+    pub create_on_demand: bool,
+    pub skip_anim_fullscreen: bool,
+    pub autostart: bool,
+    pub animation: AnimCfg,
+    pub sound: SoundCfg,
+    pub shortcuts: Vec<Shortcut>,
+    /// desktop number (as string) -> command to run when switching to an empty desktop
+    pub launch: HashMap<String, String>,
+}
+
+pub fn default_shortcuts(n: u32) -> Vec<Shortcut> {
+    let mut v = vec![];
+    for i in 1..=n.min(9) {
+        v.push(Shortcut { action: format!("goto:{i}"), keys: format!("Win+{i}") });
+        v.push(Shortcut { action: format!("move:{i}"), keys: format!("Win+Shift+{i}") });
+    }
+    v.push(Shortcut { action: "last".into(), keys: "Win+Grave".into() });
+    v.push(Shortcut { action: "pin".into(), keys: "Win+Shift+P".into() });
+    v.push(Shortcut { action: "prev".into(), keys: "Win+Shift+Left".into() });
+    v.push(Shortcut { action: "next".into(), keys: "Win+Shift+Right".into() });
+    v
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            engine_enabled: true, desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
+            create_on_demand: true, skip_anim_fullscreen: true, autostart: true,
+            animation: AnimCfg::default(), sound: SoundCfg::default(),
+            shortcuts: default_shortcuts(9), launch: HashMap::new(),
+        }
+    }
+}
+
+pub fn dir() -> PathBuf {
+    let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+    PathBuf::from(base).join("Hyprdows")
+}
+pub fn path() -> PathBuf { dir().join("config.json") }
+
+impl Config {
+    pub fn load() -> Config {
+        let mut c: Config = std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        c.desktops = c.desktops.clamp(1, 9);
+        c.animation.duration_ms = c.animation.duration_ms.clamp(40, 3000);
+        c.sound.volume = c.sound.volume.clamp(0.0, 1.0);
+        c
+    }
+    pub fn save(&self) {
+        let _ = std::fs::create_dir_all(dir());
+        let _ = std::fs::write(path(), serde_json::to_string_pretty(self).unwrap());
+    }
+}
+
+// ---- hotkey parsing ----
+pub const MOD_WIN: u8 = 1;
+pub const MOD_SHIFT: u8 = 2;
+pub const MOD_CTRL: u8 = 4;
+pub const MOD_ALT: u8 = 8;
+
+/// "Win+Shift+3" -> (mods, vk)
+pub fn parse_keys(s: &str) -> Option<(u8, u32)> {
+    let mut mods = 0u8; let mut vk = None;
+    for p in s.split('+').map(|p| p.trim()) {
+        match p.to_ascii_lowercase().as_str() {
+            "win" | "super" => mods |= MOD_WIN,
+            "shift" => mods |= MOD_SHIFT,
+            "ctrl" | "control" => mods |= MOD_CTRL,
+            "alt" => mods |= MOD_ALT,
+            k => vk = Some(match k {
+                "grave" | "`" | "tilde" => 0xC0,
+                "left" => 0x25, "up" => 0x26, "right" => 0x27, "down" => 0x28,
+                "tab" => 0x09, "space" => 0x20, "enter" => 0x0D, "escape" | "esc" => 0x1B,
+                "minus" | "-" => 0xBD, "equals" | "=" => 0xBB, "comma" | "," => 0xBC, "period" | "." => 0xBE,
+                "slash" | "/" => 0xBF, "semicolon" | ";" => 0xBA, "quote" | "'" => 0xDE,
+                "lbracket" | "[" => 0xDB, "rbracket" | "]" => 0xDD, "backslash" | "\\" => 0xDC,
+                _ if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.to_ascii_uppercase().as_bytes()[0] as u32,
+                _ if k.starts_with('f') && k[1..].parse::<u32>().map_or(false, |n| (1..=24).contains(&n)) => 0x6F + k[1..].parse::<u32>().unwrap(),
+                _ => return None,
+            }),
+        }
+    }
+    vk.map(|v| (mods, v))
+}
+
+pub fn easing(b: [f32; 4], t: f32) -> f32 {
+    // solve cubic-bezier x(s)=t for s by Newton + bisection fallback, return y(s)
+    if t <= 0.0 { return 0.0; } if t >= 1.0 { return 1.0; }
+    let (x1, y1, x2, y2) = (b[0], b[1], b[2], b[3]);
+    let cx = 3.0 * x1; let bx = 3.0 * (x2 - x1) - cx; let ax = 1.0 - cx - bx;
+    let cy = 3.0 * y1; let by = 3.0 * (y2 - y1) - cy; let ay = 1.0 - cy - by;
+    let x = |s: f32| ((ax * s + bx) * s + cx) * s;
+    let dx = |s: f32| (3.0 * ax * s + 2.0 * bx) * s + cx;
+    let mut s = t;
+    for _ in 0..8 { let e = x(s) - t; if e.abs() < 1e-5 { return ((ay * s + by) * s + cy) * s; } let d = dx(s); if d.abs() < 1e-6 { break; } s -= e / d; }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32); s = t;
+    for _ in 0..32 { let e = x(s); if (e - t).abs() < 1e-5 { break; } if e < t { lo = s } else { hi = s } s = (lo + hi) * 0.5; }
+    ((ay * s + by) * s + cy) * s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn parse() {
+        assert_eq!(parse_keys("Win+Shift+3"), Some((MOD_WIN | MOD_SHIFT, b'3' as u32)));
+        assert_eq!(parse_keys("Win+Grave"), Some((MOD_WIN, 0xC0)));
+        assert_eq!(parse_keys("Ctrl+Alt+F5"), Some((MOD_CTRL | MOD_ALT, 0x74)));
+        assert_eq!(parse_keys("Win+"), None);
+    }
+    #[test] fn bezier() {
+        let b = [0.23, 1.0, 0.32, 1.0];
+        assert!(easing(b, 0.0) == 0.0 && easing(b, 1.0) == 1.0);
+        let mid = easing(b, 0.3); assert!(mid > 0.6 && mid < 1.0, "fast start, got {mid}");
+        let mut last = 0.0; for i in 0..=100 { let v = easing(b, i as f32 / 100.0); assert!(v >= last - 1e-4); last = v; }
+        assert!((easing([0.0, 0.0, 1.0, 1.0], 0.5) - 0.5).abs() < 1e-3);
+    }
+    #[test] fn config_roundtrip() {
+        let c = Config::default(); let s = serde_json::to_string(&c).unwrap(); let d: Config = serde_json::from_str(&s).unwrap(); assert_eq!(c, d);
+        let partial: Config = serde_json::from_str("{\"desktops\":4}").unwrap(); assert_eq!(partial.desktops, 4); assert!(partial.back_and_forth);
+    }
+}

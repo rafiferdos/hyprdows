@@ -1,0 +1,26 @@
+[package]
+name = "hyprdows"
+version = "2.0.0"
+edition = "2021"
+description = "Hyprdows engine: Hyprland-style animated virtual desktop switching for Windows 11"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.101"
+features = [
+ "Win32_Foundation","Win32_Graphics_Direct3D","Win32_Graphics_Direct3D11","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common",
+ "Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging",
+ "Win32_UI_Shell","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading","Win32_System_Registry",
+ "Win32_System_Pipes","Win32_Storage_FileSystem","Win32_System_IO","Win32_Security","Win32_Media_Audio_XAudio2","Win32_Media_Audio",
+ "Win32_System_Performance","Win32_Media_Multimedia",
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

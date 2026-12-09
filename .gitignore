@@ -1,3 +1,7 @@
 selftest.log
 *.log
 hyprdows.ini
+engine/target/
+app/bin/
+app/obj/
+dist/
