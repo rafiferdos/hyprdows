@@ -45,6 +45,8 @@ pub struct Worker {
     last_names: Instant,
     tray_idx: usize,
     audio_err: String,
+    /// monitor layout the animator was last (re)built for: rebuild when monitors are plugged, unplugged or change mode
+    anim_layout: Vec<(i32, i32, i32, i32)>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -120,11 +122,12 @@ impl Worker {
     pub fn new(cfg: Config) -> Result<Worker, String> {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let vd = Vd::new()?;
+        let anim_layout = crate::anim::monitor_layout();
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
         crate::input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new() })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), anim_layout })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -237,9 +240,19 @@ impl Worker {
         if let Err(e) = a.play(&s.pack, land, vol, pitch, if s.pan { pan } else { 0.0 }) { crate::config::log(&format!("sound play failed: {e}")); }
     }
 
+    /// Rebuild the animator if the monitors changed since it was built (or since the last failed attempt).
+    fn refresh_animator(&mut self) {
+        let layout = crate::anim::monitor_layout();
+        if layout == self.anim_layout && self.anim.as_ref().map_or(true, |a| a.matches_layout()) { return; }
+        self.anim_layout = layout;
+        self.anim = None; // release the old overlays and duplications before duplicating the outputs again
+        self.anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable after monitor change: {e}")); None } };
+    }
+
     fn switch_to(&mut self, from: usize, to: usize) -> Result<(), String> {
         let dir = if to > from { 1 } else { -1 };
         let mode = self.cfg.animation.mode.clone();
+        if mode == "hyprdows" { self.refresh_animator(); }
         let use_custom = mode == "hyprdows" && self.anim.is_some() && !(self.cfg.skip_anim_fullscreen && is_fullscreen());
         let sound = self.cfg.sound.clone();
         if use_custom {
@@ -255,8 +268,8 @@ impl Worker {
             match r {
                 Ok(st) => {
                     self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
-                    crate::config::log(&format!("switch {}->{}: shell settled {} after switch, {} frames in {:.0} ms, overlay held {:.1} ms",
-                        from + 1, to + 1, st.settle_ms.map_or("not within 90 ms".to_string(), |m| format!("{m:.1} ms")), st.frames, st.ms, st.hold_ms));
+                    crate::config::log(&format!("switch {}->{} on {} monitor(s): shell settled {} after switch, {} frames in {:.0} ms, overlays held {:.1} ms",
+                        from + 1, to + 1, st.monitors, st.settle_ms.map_or("not within 90 ms".to_string(), |m| format!("{m:.1} ms")), st.frames, st.ms, st.hold_ms));
                     return Ok(());
                 }
                 Err(e) => { crate::config::log(&format!("custom animation failed ({e}), using native")); }
