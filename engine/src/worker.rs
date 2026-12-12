@@ -45,6 +45,8 @@ pub struct Worker {
     last_names: Instant,
     tray_idx: usize,
     audio_err: String,
+    /// monitor layout the animator was last (re)built for: rebuild when monitors are plugged, unplugged or change mode
+    anim_layout: Vec<(i32, i32, i32, i32)>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -62,6 +64,38 @@ fn app_windows_zorder() -> Vec<HWND> {
     let mut v: Vec<HWND> = vec![];
     unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); }
     v.into_iter().filter(|&h| is_app_window(h)).collect()
+}
+
+fn cloaked(h: HWND) -> bool {
+    let mut c = 0u32;
+    unsafe { let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut u32 as *mut _, 4); }
+    c != 0
+}
+
+/// Windows a switch from `from` to `to` must hide and reveal: visible, non-minimized top-level windows on either desktop
+/// (pinned windows belong to neither, so they are ignored). Taken *before* the switch.
+fn switch_watch(vd: &Vd, from: windows::core::GUID, to: windows::core::GUID) -> (Vec<HWND>, Vec<HWND>) {
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> windows::core::BOOL { (*(l.0 as *mut Vec<HWND>)).push(h); windows::core::BOOL(1) }
+    let mut all: Vec<HWND> = vec![];
+    unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize)); }
+    let (mut hide, mut show) = (vec![], vec![]);
+    for h in all {
+        unsafe { if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 { continue; } }
+        match vd.window_desktop(h) {
+            Some(d) if d == from && !cloaked(h) => hide.push(h),
+            Some(d) if d == to => show.push(h),
+            _ => {}
+        }
+    }
+    (hide, show)
+}
+
+/// The shell has finished the switch once every old window is cloaked and every new one is not.
+fn switch_settled(hide: &[HWND], show: &[HWND]) -> bool {
+    unsafe {
+        hide.iter().all(|&h| !IsWindow(Some(h)).as_bool() || cloaked(h))
+            && show.iter().all(|&h| !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || !cloaked(h))
+    }
 }
 
 fn is_fullscreen() -> bool {
@@ -88,11 +122,12 @@ impl Worker {
     pub fn new(cfg: Config) -> Result<Worker, String> {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let vd = Vd::new()?;
+        let anim_layout = crate::anim::monitor_layout();
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
         crate::input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new() })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), anim_layout })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -205,9 +240,19 @@ impl Worker {
         if let Err(e) = a.play(&s.pack, land, vol, pitch, if s.pan { pan } else { 0.0 }) { crate::config::log(&format!("sound play failed: {e}")); }
     }
 
+    /// Rebuild the animator if the monitors changed since it was built (or since the last failed attempt).
+    fn refresh_animator(&mut self) {
+        let layout = crate::anim::monitor_layout();
+        if layout == self.anim_layout && self.anim.as_ref().map_or(true, |a| a.matches_layout()) { return; }
+        self.anim_layout = layout;
+        self.anim = None; // release the old overlays and duplications before duplicating the outputs again
+        self.anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable after monitor change: {e}")); None } };
+    }
+
     fn switch_to(&mut self, from: usize, to: usize) -> Result<(), String> {
         let dir = if to > from { 1 } else { -1 };
         let mode = self.cfg.animation.mode.clone();
+        if mode == "hyprdows" { self.refresh_animator(); }
         let use_custom = mode == "hyprdows" && self.anim.is_some() && !(self.cfg.skip_anim_fullscreen && is_fullscreen());
         let sound = self.cfg.sound.clone();
         if use_custom {
@@ -215,12 +260,18 @@ impl Worker {
             let mids: Vec<u128> = (if dir > 0 { (from + 1..to).collect::<Vec<_>>() } else { (to + 1..from).rev().collect() }).iter().map(|&i| ids[i].to_u128()).collect();
             let mut anim = self.anim.take().unwrap(); let mut audio = self.audio.take();
             let vd = &self.vd;
+            let (hide, show) = switch_watch(vd, ids[from], ids[to]);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation,
-                &mut || vd.switch_instant(to).is_ok(), &|| PENDING.load(Ordering::SeqCst) > 0,
+                &mut || vd.switch_instant(to).is_ok(), &|| switch_settled(&hide, &show), &|| PENDING.load(Ordering::SeqCst) > 0,
                 &mut |e| match e { AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) }, dir);
             self.anim = Some(anim); self.audio = audio;
             match r {
-                Ok(st) => { self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0); return Ok(()); }
+                Ok(st) => {
+                    self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
+                    crate::config::log(&format!("switch {}->{} on {} monitor(s): shell settled {} after switch, {} frames in {:.0} ms, overlays held {:.1} ms",
+                        from + 1, to + 1, st.monitors, st.settle_ms.map_or("not within 90 ms".to_string(), |m| format!("{m:.1} ms")), st.frames, st.ms, st.hold_ms));
+                    return Ok(());
+                }
                 Err(e) => { crate::config::log(&format!("custom animation failed ({e}), using native")); }
             }
         }

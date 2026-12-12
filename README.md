@@ -123,7 +123,7 @@ Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (Genera
 
 ## Known limits
 
-- Tested on Windows 11 Insider build 26300 with one 1920×1080 monitor. The animation currently draws on the primary monitor only; HDR displays fall back to Windows' native animation. Other builds and multi-monitor setups are untested.
+- Tested on Windows 11 Insider build 26300 with one and with two 1920×1080 monitors. The animation draws on every monitor; if any of them is HDR (or cannot be captured) Windows' native animation is used instead. Other builds and mixed resolutions or refresh rates are untested.
 - The virtual desktop COM interfaces are **undocumented** and can change between Windows builds; if one does, the engine reports it in `engine.log`.
 - Desktops you pass over show their last snapshot (frozen), and a desktop you have never visited shows the destination instead.
 - Elevated windows can't be moved or pinned from a non-elevated process.
