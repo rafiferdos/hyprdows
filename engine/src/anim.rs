@@ -19,7 +19,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub enum AnimEvent { Tick { step: u32, total: u32, dir: i32 }, Land { dir: i32 } }
 
-pub struct Stats { pub frames: u32, pub ms: f32 }
+pub struct Stats {
+    pub frames: u32,
+    pub ms: f32,
+    /// ms from switch() returning until the shell had cloaked the old windows and shown the new ones (None: not within the wait)
+    pub settle_ms: Option<f32>,
+    /// ms the overlay was held after the slide, waiting for the finished desktop to be captured and drawn
+    pub hold_ms: f32,
+}
 
 pub struct Animator {
     dev: ID3D11Device,
@@ -163,10 +170,31 @@ impl Animator {
 
     fn hide(&self) { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } }
 
+    /// Wait (up to `budget`) until the shell has really finished the switch, then capture a frame composed *after* that.
+    /// SwitchDesktop returns before Explorer has cloaked the old windows and uncloaked the new ones, and Desktop Duplication
+    /// may still hold a frame composed earlier (e.g. the one produced by showing the overlay itself), so "the first frame after
+    /// switch()" can still contain the old desktop's windows. Re-presenting the overlay (it is excluded from capture) forces DWM
+    /// to compose the real desktop underneath, which yields a fresh duplication frame. Returns (settled, fresh frame captured).
+    fn capture_settled(&mut self, strip: &[ID3D11Texture2D], pos: f32, dir: i32, vertical: bool, settled: &dyn Fn() -> bool, budget: Duration) -> (Option<f32>, bool) {
+        let t0 = Instant::now();
+        let mut ok = settled();
+        while !ok && t0.elapsed() < budget { self.grab(2); Self::pump(); ok = settled(); }
+        let settle_ms = ok.then(|| t0.elapsed().as_secs_f32() * 1000.0);
+        if self.record { return (settle_ms, false); } // the overlay is capturable in record mode: captured frames would show the overlay
+        while self.grab(0) {} // discard frames composed before the switch settled
+        if self.draw(strip, pos, dir, vertical).is_err() { return (settle_ms, false); }
+        unsafe { let _ = self.swap.Present(0, DXGI_PRESENT(0)); let _ = DwmFlush(); }
+        let t1 = Instant::now();
+        while t1.elapsed() < Duration::from_millis(50) { if self.grab(5) { return (settle_ms, true); } }
+        (settle_ms, false)
+    }
+
     /// Run one switch. `switch` performs the instant desktop switch once the overlay is up.
+    /// `settled` reports whether the shell has finished it (old windows cloaked, new ones shown); the overlay is only
+    /// hidden once it has, and once a frame of the finished desktop has been drawn, so the old windows never flash.
     /// `mids` = ids of desktops strictly between from and to, in travel order.
     pub fn run(&mut self, from: u128, to: u128, mids: &[u128], cfg: &AnimCfg, switch: &mut dyn FnMut() -> bool,
-               abort: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent), dir: i32) -> std::result::Result<Stats, String> {
+               settled: &dyn Fn() -> bool, abort: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent), dir: i32) -> std::result::Result<Stats, String> {
         self.ensure_dup()?;
         self.warm();
         if !self.have_last { return Err("no desktop frame yet".into()); }
@@ -181,10 +209,10 @@ impl Animator {
         }
         // 2. instant switch underneath
         if !switch() { self.hide(); return Err("switch failed".into()); }
-        // 3. wait for the new desktop's first frame (spike: ~10 ms); in record mode the overlay is visible to capture, so use the cache
+        // 3. wait for the shell to finish the switch and capture the new desktop; in record mode the overlay is visible to capture, so use the cache
         let cached = self.record && self.snaps.contains_key(&to);
-        let t0 = Instant::now(); let mut got = false;
-        if !cached { while t0.elapsed() < Duration::from_millis(90) { if self.grab(4) { got = true; break; } } }
+        let (settle_ms, got) = if cached { (settled().then_some(0.0), false) }
+            else { self.capture_settled(std::slice::from_ref(&a), 0.0, dir, vertical, settled, Duration::from_millis(90)) };
         if !got && !cached { self.warm(); }
         let target = if cached { self.snaps[&to].clone() } else { self.store(to) };
         // 4. strip + animate
@@ -199,16 +227,24 @@ impl Animator {
             let p = easing(cfg.bezier, t); let pos = p * k;
             while (next_tick as f32) < k && pos >= next_tick as f32 { on(AnimEvent::Tick { step: next_tick, total: k as u32, dir }); next_tick += 1; }
             if !landed && pos >= k * 0.97 { landed = true; on(AnimEvent::Land { dir }); }
+            // the shell was still switching when the target was captured: keep refreshing it while we slide
+            if settle_ms.is_none() && !cached && self.grab(0) && settled() { self.store(to); }
             self.draw(&strip, if abort() { k } else { pos }, dir, vertical)?;
             let _ = unsafe { self.swap.Present(1, DXGI_PRESENT(0)) }; frames += 1;
             Self::pump();
             if t >= 1.0 || abort() { break; }
         }
         if !landed { on(AnimEvent::Land { dir }); }
+        let ms = start.elapsed().as_secs_f32() * 1000.0;
+        // 5. hold the last frame until the switch has really finished, refresh it with a frame of the finished desktop,
+        //    make sure that frame is on screen, and only then reveal the real desktop: what is under the overlay now matches it
+        let hold = Instant::now();
+        let (_, fresh) = self.capture_settled(&strip, k, dir, vertical, settled, Duration::from_millis(250));
+        if fresh { self.store(to); }
         self.draw(&strip, k, dir, vertical)?;
-        unsafe { let _ = self.swap.Present(1, DXGI_PRESENT(0)); }
+        unsafe { let _ = self.swap.Present(1, DXGI_PRESENT(0)); let _ = DwmFlush(); }
         self.hide();
-        Ok(Stats { frames, ms: start.elapsed().as_secs_f32() * 1000.0 })
+        Ok(Stats { frames, ms, settle_ms, hold_ms: hold.elapsed().as_secs_f32() * 1000.0 })
     }
 }
 
