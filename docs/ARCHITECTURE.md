@@ -34,7 +34,7 @@ Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename
 3. The new desktop appears in Desktop Duplication about 10 ms later (measured).
 4. A strip of `[old, cached intermediates…, new]` is slid through the overlay with `CopySubresourceRegion` along one cubic-bezier curve (flip-model swap chain, vsync), then the overlay is hidden.
 
-Intermediate desktops use the last snapshot the animator saw of them. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.
+Intermediate desktops use the last snapshot the animator saw of them. Every attached monitor gets its own overlay, duplication and snapshots, on a device created on the adapter that drives it; all slide in lockstep, paced by `DwmFlush`. SDR (BGRA8) only: if any monitor cannot be animated it falls back to Windows' native animation. The animator is rebuilt when the monitor layout changes. The overlays are hidden only after the shell has finished the switch (old windows cloaked, new ones shown) and a frame of the finished desktop is on screen.
 
 ## Undocumented COM (Windows 11 24H2+ layout)
 
