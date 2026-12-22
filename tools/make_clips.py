@@ -53,8 +53,8 @@ APPS = {  # name: (title, accent colour, kind)
     "chat": ("Team chat", (151, 117, 250), "chat"), "music": ("Evening mix - Music", (32, 201, 151), "grid"), "term": ("Terminal", (173, 181, 189), "term"),
     "photo": ("Photos", (240, 101, 149), "grid"), "notes": ("Notes - Ideas", (250, 176, 5), "list"), "cal": ("Calendar", (255, 107, 107), "grid"),
 }
-SET = [  # workspace, app, x, y, w, h as fractions of the screen; None = minimized
-    (0, "term", .56, .50, .40, .38), (0, "code", .04, .06, .60, .80), (0, "notes", None, 0, 0, 0), (0, "cal", None, 0, 0, 0),
+SET = [  # workspace, app, x, y, w, h as fractions of the screen; x None = minimized (w, h of its last picture, if there is one)
+    (0, "term", .56, .50, .40, .38), (0, "code", .04, .06, .60, .80), (0, "photo", None, 0, .46, .58), (0, "music", None, 0, .48, .66), (0, "cal", None, 0, 0, 0), (0, "web", None, 0, .8, .8),
     (1, "web", 0, 0, 1, .955), (2, "chat", .06, .08, .40, .78), (2, "mail", .48, .12, .46, .72), (3, "music", .10, .12, .48, .66), (3, "photo", .46, .28, .46, .58), (4, "notes", .22, .14, .54, .68),
 ]
 
@@ -89,8 +89,8 @@ def overview(t, w, h, wall):
         i = Image.new("RGBA", (256, 256)); d = ImageDraw.Draw(i); d.rounded_rectangle([16, 16, 240, 240], 56, fill=(*APPS[n][1], 255)); d.text((128, 124), n[0].upper(), font=ImageFont.truetype("segoeuib.ttf", 140), anchor="mm", fill="white")
         i = i.resize((64, 64), Image.LANCZOS); px = i.convert("RGBa"); open(os.path.join(t, n + ".icon"), "wb").write(Image.merge("RGBA", px.split()).tobytes("raw", "BGRA"))
     for k, (desk, app, x, y, ww, hh) in enumerate(SET):
-        small = x is None; at = [0, 0, 1, 1] if small else [x, y, ww, hh]; pw, ph = max(1, round(at[2] * w)), max(1, round(at[3] * h))
-        im = program(app, pw, ph); raw(os.path.join(t, f"w{k}.bgra"), im)
+        small = x is None; at = [0, 0, 1, 1] if small else [x, y, ww, hh]; pw, ph = round(ww * w), round(hh * h)
+        if pw: raw(os.path.join(t, f"w{k}.bgra"), program(app, pw, ph))
         wins.append(dict(desk=desk, at=at, small=small, title=APPS[app][0], exe=app + ".exe", icon=app + ".icon", pic=f"w{k}.bgra", size=[pw, ph]))
     for k, x in reversed(list(enumerate(wins))):
         if x["desk"] == 0 and not x["small"]:
@@ -111,7 +111,7 @@ ENGINE = os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe"
 if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
     to = sys.argv[sys.argv.index("--overview") + 1]; os.makedirs(to, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
-        overview(t, 1920, 1080, hills(1920, 1080)); subprocess.run([ENGINE, "--render-overview", t, t, "1920", "1080", sys.argv[sys.argv.index("--overview") + 2] if len(sys.argv) > sys.argv.index("--overview") + 2 else "9"], check=True)
+        overview(t, 1920, 1080, hills(1920, 1080)); print(subprocess.run([ENGINE, "--render-overview", t, t, "1920", "1080", sys.argv[sys.argv.index("--overview") + 2] if len(sys.argv) > sys.argv.index("--overview") + 2 else "9"], check=True, capture_output=True, text=True).stdout)
         for f in sorted(os.listdir(t)):
             if f.startswith(("still-", "ov-")):
                 b = open(os.path.join(t, f), "rb").read(); n = 1920 * 1080 * 4
@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory() as t:
     # the overview: drawn large and made smaller, so its outlines survive
     with tempfile.TemporaryDirectory() as o:
         w, h = W * 3, H * 3; overview(o, w, h, hills(w, h)); subprocess.run([ENGINE, "--render-overview", o, o, str(w), str(h), str(FRAMES)], check=True)
-        for f in sorted(f for f in os.listdir(o) if f.startswith(("ov-", "still-orbit", "still-grid"))):
+        for f in sorted(f for f in os.listdir(o) if f.startswith(("ov-", "still-orbit.", "still-grid."))):
             px = open(os.path.join(o, f), "rb").read(); n = w * h * 4
             fr = [Image.frombytes("RGBA", (w, h), px[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB").resize((W, H), Image.LANCZOS) for k in range(len(px) // n)]
             if len(fr) == 1: fr[0].save(os.path.join(out, f"ov-{f[6:-5]}.still.jpg"), quality=90); continue

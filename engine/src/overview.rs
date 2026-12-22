@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Debug, Clone, Copy)]
-pub enum Ev { Mouse(f32, f32), Down(f32, f32), Up(f32, f32), Wheel(i32), Key(u32), Char(char), Lost, Close }
+pub enum Ev { Mouse(f32, f32), Down(f32, f32), Up(f32, f32), Wheel(i32), Side(i32), Key(u32), Char(char), Lost, Close }
 static OPEN: AtomicBool = AtomicBool::new(false);
 static EVENTS: Mutex<VecDeque<Ev>> = Mutex::new(VecDeque::new());
 pub fn post(e: Ev) { EVENTS.lock().unwrap().push_back(e); }
@@ -34,12 +34,15 @@ pub fn on_message(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     // the overlay lives as long as the engine: Alt+F4 only closes the overview
     if m == WM_CLOSE { if is_open() { post(Ev::Close); } return Some(LRESULT(0)); }
     if !is_open() { return None; }
+    // the self-test must not be steered by the hand on the mouse
+    if (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) && std::env::var_os("HYPRDOWS_OVERVIEW_ONLY").is_some() { return Some(LRESULT(0)); }
     let at = || ((l.0 & 0xFFFF) as i16 as f32, (l.0 >> 16 & 0xFFFF) as i16 as f32);
     match m {
         WM_MOUSEMOVE => { let (x, y) = at(); post(Ev::Mouse(x, y)); }
         WM_LBUTTONDOWN => { let (x, y) = at(); unsafe { SetCapture(h); } post(Ev::Down(x, y)); }
         WM_LBUTTONUP => { let (x, y) = at(); unsafe { let _ = ReleaseCapture(); } post(Ev::Up(x, y)); }
         WM_MOUSEWHEEL => post(Ev::Wheel((w.0 >> 16) as u16 as i16 as i32)),
+        WM_MOUSEHWHEEL => post(Ev::Side(-((w.0 >> 16) as u16 as i16 as i32))),
         WM_KEYDOWN => post(Ev::Key(w.0 as u32)),
         WM_CHAR => if let Some(c) = char::from_u32(w.0 as u32).filter(|c| !c.is_control()) { post(Ev::Char(c)) },
         WM_SYSKEYDOWN | WM_SYSKEYUP | WM_SYSCHAR => if m == WM_SYSKEYDOWN && w.0 == 0x73 { post(Ev::Close) }, // no window menu for Alt
@@ -54,7 +57,7 @@ pub enum Snd { Open(f32), Step(i32), Close(i32), Drop }
 pub struct Env<'a> { pub vd: &'a Vd, pub cfg: &'a Config, pub rx: Option<&'a Receiver<Cmd>>, pub stuck: &'a HashSet<isize>, pub sound: &'a mut dyn FnMut(Snd) }
 
 #[derive(Default, Debug, Clone, Copy)]
-pub struct Report { pub open_gap: f32, pub close_gap: f32, pub first_ms: f32, pub gpu_ms: Option<f32>, pub windows: usize, pub pictures: usize, pub focused: bool, pub clean: bool, pub live_frames: u32 }
+pub struct Report { pub open_gap: f32, pub close_gap: f32, pub ring_gap: f32, pub first_ms: f32, pub gpu_ms: Option<f32>, pub windows: usize, pub pictures: usize, pub focused: bool, pub clean: bool, pub live_frames: u32 }
 
 fn accent() -> [f32; 3] {
     let (mut v, mut n) = (0xFFD4_7800u32, 4u32); // ABGR
@@ -78,7 +81,7 @@ fn windows(vd: &Vd, ids: &[GUID], cur: usize, w: f32, h: f32) -> Vec<Win> {
         if !small && (r[2] <= 0.0 || r[3] <= 0.0 || r[0] >= w || r[1] >= h) { return None; } // on another monitor
         let path = worker::exe_path(win);
         let icon = vd.app_id(win).filter(|a| a.contains('!')).map_or_else(|| path.clone(), |a| format!("shell:AppsFolder\\{a}"));
-        Some(Win { hwnd: win.0 as isize, desk, at: [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h], small, title, exe: path.rsplit('\\').next().unwrap_or("").into(), icon, pic: None, shown: 0.0, from: None })
+        Some(Win::new(win.0 as isize, desk, [r[0] / w, r[1] / h, (r[2] - r[0]) / w, (r[3] - r[1]) / h], small, title, path.rsplit('\\').next().unwrap_or("").into(), icon, None))
     }).take(60).collect()
 }
 
@@ -178,19 +181,20 @@ fn open(a: &mut Animator, env: &mut Env) -> std::result::Result<(Vec<Cmd>, Repor
     // kept at half size: enough for a tile, and light on memory
     a.pictures = sc.wins.iter().filter_map(|w| { let t = w.pic.as_ref()?; let t = if a.pictures.get(&w.hwnd).is_some_and(|o| o.tex == t.tex) { t.clone() } else { crate::fx::half(&a.dev, &a.ctx, t).ok()? }; Some((w.hwnd, t)) }).collect();
     result?;
-    crate::config::log(&format!("overview {} {}: up after {:.0} ms, {} windows, {} with a picture, worst gap {:.1} ms opening, {:.1} ms closing, GPU {:.1} ms{}", o.layout, o.animation, rep.first_ms, rep.windows, rep.pictures, rep.open_gap, rep.close_gap, rep.gpu_ms.unwrap_or(0.0), if rep.focused { "" } else { ", no keyboard focus" }));
+    crate::config::log(&format!("overview {} {}: up after {:.0} ms, {} windows, {} with a picture, worst gap {:.1} ms opening, {:.1} ms closing, {:.1} ms in the ring, GPU {:.1} ms{}", o.layout, o.animation, rep.first_ms, rep.windows, rep.pictures, rep.open_gap, rep.close_gap, rep.ring_gap, rep.gpu_ms.unwrap_or(0.0), if rep.focused { "" } else { ", no keyboard focus" }));
     Ok((later, rep))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, ids: &[GUID], order: &[isize], icons: &Icons, lives: &mut HashMap<isize, Live>, before: HWND, t0: Instant, rep: &mut Report, later: &mut Vec<Cmd>) -> std::result::Result<(), String> {
-    let o = env.cfg.overview.clone(); let period = crate::anim::refresh_ms(); let view = a.view.clone(); let now_live = |w: &Live| w.tex.clone();
+    let o = env.cfg.overview.clone(); let period = crate::anim::refresh_ms(); let view = a.screen()?; let now_live = |w: &Live| w.tex.clone();
     let mut last = Instant::now(); let mut clock = 0.0f32; let mut started = Instant::now(); let mut total = o.duration_ms as f32;
     let (mut frames, mut dirty, mut check, mut every) = (0u32, true, Instant::now(), 33u128);
     // capturing costs Windows time as well: while opening, only windows without a remembered picture are captured
     let start = |v: Vec<isize>| live::start(&a.dev, v).map_err(|e| e.to_string());
     let missing: Vec<isize> = order.iter().copied().filter(|h| !a.pictures.contains_key(h)).collect();
     let mut starting = vec![start(missing.clone())?];
+    let mut travelled = false; let mut stepped = Instant::now();
     let mut shell = None; let mut target = None; let settled: Mutex<(Vec<HWND>, Vec<HWND>)> = Mutex::new((vec![], vec![]));
     let done = || { let s = settled.lock().unwrap(); s.0.iter().all(|&h| worker::hidden(h)) && s.1.iter().all(|&h| worker::shown(h)) };
     (env.sound)(Snd::Open(total));
@@ -200,14 +204,14 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
         let events: Vec<Ev> = std::mem::take(&mut *EVENTS.lock().unwrap()).into();
         if sc.phase != Phase::Closing {
             for e in events {
-                if !matches!(act, Act::None | Act::Navigated) { break; }
+                if !matches!(act, Act::None | Act::Navigated | Act::Dived) { break; }
                 dirty = true;
                 act = match e {
                     Ev::Mouse(x, y) => { sc.mouse([x, y]); Act::None } Ev::Down(x, y) => { sc.mouse([x, y]); sc.down([x, y]); Act::None } Ev::Up(x, y) => sc.up([x, y]),
-                    Ev::Wheel(d) => sc.scroll(d), Ev::Key(k) => sc.key(k, unsafe { GetKeyState(0x10) } < 0), Ev::Char(c) => sc.text(c),
+                    Ev::Wheel(d) => sc.zoom(d), Ev::Side(d) => sc.scroll(d), Ev::Key(k) => sc.key(k, unsafe { GetKeyState(0x10) } < 0), Ev::Char(c) => sc.text(c),
                     Ev::Lost if rep.focused => { quiet = true; Act::Cancel } Ev::Lost => Act::None, Ev::Close => Act::Cancel,
                 };
-                if act == Act::Navigated { (env.sound)(Snd::Step(1)); }
+                match act { Act::Navigated => (env.sound)(Snd::Step(1)), Act::Dived => (env.sound)(Snd::Drop), _ => {} }
                 if let Act::Move(w, d) = act {
                     act = Act::None;
                     match env.vd.move_window(HWND(sc.wins[w].hwnd as *mut _), d) {
@@ -221,7 +225,7 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
             while let Some(c) = env.rx.and_then(|r| r.try_recv().ok()) {
                 if c.is_switch() { worker::SWITCHES.fetch_sub(1, Ordering::SeqCst); }
                 match c {
-                    Cmd::Overview => act = Act::Cancel, Cmd::Goto(n) | Cmd::Show(n) => act = Act::Pick(n, None),
+                    Cmd::Overview => { act = sc.again(); dirty = true; (env.sound)(if act == Act::Dived { Snd::Drop } else { Snd::Step(1) }); } Cmd::Goto(n) | Cmd::Show(n) => act = Act::Pick(n, None),
                     Cmd::Next | Cmd::Prev => { let d = if c == Cmd::Next { -120 } else { 120 }; if sc.scroll(d) == Act::Navigated { (env.sound)(Snd::Step(1)); dirty = true; } }
                     Cmd::Warm | Cmd::Move(_) | Cmd::Last | Cmd::Pin => {}
                     c => { let quit = matches!(c, Cmd::Quit | Cmd::Preview | Cmd::FocusApp | Cmd::Scratch); later.push(c); if quit { act = Act::Cancel; } }
@@ -251,39 +255,43 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
             shell = Some(s);
             // no picture of the target yet: its tile, as large as the screen, stands in for it
             if let Some(t) = a.snaps.get(&ids[d].to_u128()).cloned() { target = Some(t.clone()); sc.snap = Some(t); } else if !stay { sc.snap = None; }
-            total = o.duration_ms as f32 * 0.85; clock = 0.0; started = Instant::now(); last = Instant::now(); frames = 0;
+            total = o.duration_ms as f32 * 0.85; clock = 0.0; started = Instant::now(); last = Instant::now(); frames = 0; stepped = last;
             (env.sound)(Snd::Close(if d > sc.cur { 1 } else if d < sc.cur { -1 } else { 0 }));
         }
 
         let moving = sc.phase != Phase::Open;
         if moving { sc.time((clock / total).min(1.0)); }
-        let now = Instant::now(); let dt = (now - last).as_secs_f32();
-        dirty |= sc.advance(dt.min(0.04));
+        // the whole frame counts, with the wait for the refresh in it
+        let now = Instant::now(); let dt = (now - stepped).as_secs_f32(); stepped = now;
+        // a late frame delays the ring instead of making it jump
+        let busy = sc.advance(dt.min(if sc.inside { period * 0.0015 } else { 0.04 })); dirty |= busy; let travel = sc.phase == Phase::Open && sc.travelling();
         // pictures: few at a time while things move
         for s in &starting { while let Some(l) = s.next() { lives.insert(l.hwnd, l); } }
-        let mut budget = if frames < 4 { 0 } else if moving { 1 } else { 6 };
+        let mut budget = if frames < 4 || travel && sc.wins.iter().all(|w| w.small || w.pic.is_some()) { 0 } else if moving || travel { 1 } else { 6 };
         for i in 0..sc.wins.len() {
             if budget == 0 { break; }
             if moving && sc.wins[i].pic.is_some() { continue; }
             if !o.live && lives.get(&sc.wins[i].hwnd).is_some_and(|l| l.tex.is_some()) { continue; }
             let Some(l) = lives.get_mut(&sc.wins[i].hwnd) else { continue };
-            if l.poll(&a.dev, &a.ctx, every) { budget -= 1; dirty = true; rep.live_frames += 1; sc.wins[i].pic = now_live(l); }
+            if l.poll(&a.dev, &a.ctx, if travel { every * 3 } else { every }) { budget -= 1; dirty = true; rep.live_frames += 1; sc.wins[i].pic = now_live(l); }
         }
         dirty |= take_icons(icons, paint);
 
         if !(dirty || moving) {
-            last = now; unsafe { MsgWaitForMultipleObjects(None, false, 8, QS_ALLINPUT); } continue;
+            travelled = false; last = now; unsafe { MsgWaitForMultipleObjects(None, false, 8, QS_ALLINPUT); } continue;
         }
-        dirty = false;
+        dirty = false; let last_one;
         match (&target, clock >= total && sc.phase == Phase::Closing) {
             // exactly the real desktop, before the overlay goes
-            (Some(t), true) => unsafe { a.ctx.CopyResource(&a.frame.tex, &t.tex) },
-            _ => paint.draw(&view, sc),
+            (Some(t), true) => { unsafe { a.ctx.CopyResource(&a.frame.tex, &t.tex); } last_one = true; }
+            _ => { paint.draw(&view, sc); last_one = false; }
         }
-        if moving { if let Some(n) = a.mark.as_mut() { *n += 1; } }
-        a.present()?; Animator::tick();
+        if moving || travel { if let Some(n) = a.mark.as_mut() { *n += 1; } }
+        if last_one { a.present()? } else { a.show()? } Animator::tick();
         let gap = (Instant::now() - last).as_secs_f32() * 1000.0; last = Instant::now(); frames += 1;
         if rep.first_ms == 0.0 { rep.first_ms = t0.elapsed().as_secs_f32() * 1000.0; }
+        if travel && travelled { rep.ring_gap = rep.ring_gap.max(gap); }
+        travelled = travel;
         if moving {
             if frames > 2 { let g = if sc.phase == Phase::Closing { &mut rep.close_gap } else { &mut rep.open_gap }; *g = g.max(gap); }
             if clock >= total {
@@ -296,7 +304,7 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
                 } else { break; }
             }
             clock += if started.elapsed().as_millis() < 100 { gap.min(period * 1.25) } else { gap };
-            if sc.phase == Phase::Closing && worker::SWITCHES.load(Ordering::SeqCst) > 0 && frames > 1 { return Ok(()); } // the next switch goes on from this picture
+            if sc.phase == Phase::Closing && worker::SWITCHES.load(Ordering::SeqCst) > 0 && frames > 1 { let v = a.view.clone(); paint.draw(&v, sc); return Ok(()); } // the next switch goes on from this picture
         }
     }
     // keep the last picture up until the real desktop is finished under it

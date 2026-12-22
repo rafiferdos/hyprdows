@@ -243,6 +243,13 @@ fn selftest() -> i32 {
         let mut t = [0u16; 32]; let len = GetWindowTextW(GetForegroundWindow(), &mut t); let front = String::from_utf16_lossy(&t[..len as usize]);
         check("typing finds a window and Enter goes to it", w.vd.current().unwrap() == cedar && front.ends_with("cedar"), format!("in front: {front}"));
         w.go_exact(start).unwrap(); pump(200);
+        // into the workspace, one window on, and into that window
+        let _ = SetForegroundWindow(wins[4]); pump(200);
+        let behind = worker::all_windows().into_iter().filter(|h| wins.contains(h) && w.vd.on_current(*h)).nth(1);
+        let r = play(&mut w, vec![(900, Wheel(120)), (1700, Key(0x27)), (2600, Wheel(120)), (3100, Wheel(240))]);
+        check("scrolling goes into the workspace, and into the window in front", r.clean && w.vd.current().unwrap() == start && Some(GetForegroundWindow()) == behind, format!("worst gap in the ring {:.1} ms", r.ring_gap));
+        let r = play(&mut w, vec![(900, Wheel(120)), (1700, Wheel(-240)), (2500, Key(0x1B))]);
+        check("scrolling back leaves the ring", r.clean && w.vd.current().unwrap() == start && !w.overlay_up(), String::new());
         // keys while it is still opening
         for ms in [20, 90, 200, 330] { let r = play(&mut w, vec![(ms, digit)]); let ok = w.vd.current().unwrap() == to && r.clean && !w.overlay_up(); let e = play(&mut w, vec![(ms, Key(0x1B))]); check(&format!("a key {ms} ms after opening"), ok && w.vd.current().unwrap() == to && e.clean && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150); }
         // Alt+F4 closes the overview, never the overlay window
@@ -288,17 +295,18 @@ fn bench(n: usize, idle: u64, style: String) -> i32 {
     0
 }
 
-/// `--bench-overview N [animation] [layout]`: open the overview N times, leave it for this and for the next desktop in turn.
+/// `--bench-overview N [animation|ring] [layout]`: open the overview N times, leave it for this and for the next desktop in turn.
 fn bench_overview(n: usize, animation: String, layout: String) -> i32 {
     let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.workspace_style = "hyprland".into();
-    if !animation.is_empty() { cfg.overview.animation = animation; } if !layout.is_empty() { cfg.overview.layout = layout; }
+    let ring = animation == "ring"; // into the workspace, from window to window, closer, all the way out
+    if !animation.is_empty() && !ring { cfg.overview.animation = animation; } if !layout.is_empty() { cfg.overview.layout = layout; }
     let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } };
     for _ in 0..20 { w.prime_tick(); std::thread::sleep(std::time::Duration::from_millis(100)); } // as after the start of the engine
     let start = w.vd.current().unwrap(); let other = if start == 0 { 1 } else { start - 1 };
-    let (out, _) = on_screen(&mut w, 2 + n as u64 * 3, |w| for i in 0..n {
+    let (out, _) = on_screen(&mut w, 2 + n as u64 * if ring { 12 } else { 3 }, |w| for i in 0..n {
         w.handle(Cmd::Warm); std::thread::sleep(std::time::Duration::from_millis(80));
         let key = if i % 2 == 0 { overview::Ev::Key(0x1B) } else { overview::Ev::Char(char::from(b'1' + if w.vd.current().unwrap() == start { other } else { start } as u8)) };
-        let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(1100)); overview::post(key); });
+        let t = std::thread::spawn(move || { { use overview::Ev::*; let mut at = 0; for (ms, e) in if ring { vec![(900, Wheel(120)), (2500, Key(0x27)), (4000, Key(0x27)), (4150, Key(0x27)), (5800, Key(0x28)), (7400, Wheel(240)), (9000, Wheel(-600)), (10600, Key(0x1B))] } else { vec![(1100, key)] } { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; overview::post(e); } } });
         w.overview().unwrap(); let _ = t.join(); println!("{:?}", w.last_overview); std::thread::sleep(std::time::Duration::from_millis(300));
     });
     let _ = w.go_exact(start);

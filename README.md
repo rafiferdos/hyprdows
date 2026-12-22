@@ -38,7 +38,15 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 
 <p align="center"><sub>Drawn by the engine, here over made-up windows. On your PC they are your real windows, live.</sub></p>
 
-**Win+Tab** in Hyprland style. Every workspace is a tile with its windows where they really are, still moving. Click a workspace or a window to go there, drag a window to another workspace, or start typing to find one. Arrow keys, wheel, Tab, 1–9, Enter and Esc work too. Two layouts (Orbit, Grid) and four ways to open (Zoom, Cascade, Float, Fade). Minimized windows are shown as icons.
+**Win+Tab** in Hyprland style. Every workspace is a tile with its windows where they really are, still moving. Click a workspace or a window to go there, drag a window to another workspace, or start typing to find one.
+
+<p align="center">
+  <img src="docs/img/ring.gif" alt="Flying into a workspace: its windows leave their places and form a ring in space with reflections below, which turns from window to window, comes closer and flies back out" width="860">
+</p>
+
+**Win+Tab again** flies into the workspace, and its windows form a ring in space with the last used one in front. Press it again for the next window, or grab the ring and give it a push. **The mouse wheel zooms** all the way: from the workspaces into the one under the pointer, closer to the front window, into that window, and back out. Arrow keys, Tab, 1–9, Enter and Esc work too.
+
+ Two layouts (Orbit, Grid) and four ways to open (Zoom, Cascade, Float, Fade). Minimized windows are shown as icons.
 
 <p align="center">
   <img src="docs/img/overview-grid.png" alt="Grid layout in the light theme: a window is being dragged from workspace 1 to workspace 3" width="49%">
@@ -59,7 +67,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 |---|---|
 | ⌨️ **Win+1…9** | Switch desktop. On the desktop you're already on it jumps back to the previous one (back-and-forth). **Win+\`** toggles the last desktop. |
 | 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
-| 🔭 **Overview** | All workspaces and windows at a glance, live, with drag and drop and search. Hyprland style, **Win+Tab**. |
+| 🔭 **Overview** | All workspaces and windows at a glance, live, with drag and drop and search. **Win+Tab** again flies into a workspace: its windows form a 3D ring to spin and zoom. Hyprland style. |
 | 🧱 **One taskbar for all** | Hyprland style: apps of every workspace on the taskbar and in Alt+Tab. Your old Windows settings come back when you switch style or uninstall. |
 | 🎞️ **Transitions** | Slide, Slide up, Windows glide, Windows glide up, Fade, Slide and fade, Parallax, Zoom, Curtain, Card deck, Circle reveal, Whip, Cube, Liquid, Water ripple, Ribbed glass. Or Windows' native animation, or none. |
 | 📈 **Curves** | Hyprland, Snappy, Smooth, Cinematic, Glide, Overshoot, Spring, Bounce, Anticipate, Linear, or draw your own. Any duration. |

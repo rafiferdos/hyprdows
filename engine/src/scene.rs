@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use windows::core::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 
 type Res<T> = std::result::Result<T, String>;
@@ -67,7 +68,39 @@ impl Spring {
     }
 }
 
+/// The same for one number, `w` = how quickly.
+#[derive(Clone, Copy, Default)]
+struct Glide { x: f32, v: f32, to: f32 }
+impl Glide {
+    fn at(x: f32) -> Glide { Glide { x, v: 0.0, to: x } }
+    fn step(&mut self, dt: f32, w: f32) -> bool {
+        let k = (-w * dt).exp(); let d = self.x - self.to; let c = self.v + w * d;
+        self.x = self.to + (d + c * dt) * k; self.v = (self.v - w * c * dt) * k;
+        if (self.x - self.to).abs() < 0.0005 && self.v.abs() < 0.005 { (self.x, self.v) = (self.to, 0.0); return false; } true
+    }
+}
+
+/// A window in space. The screen is the plane z = 0, where one unit is one pixel; further away is larger z.
+#[derive(Clone, Copy, Debug)]
+struct Pose { x: f32, y: f32, z: f32, yaw: f32, pitch: f32, w: f32, h: f32 }
+impl Pose {
+    fn flat(r: Rect) -> Pose { Pose { x: r[0] + r[2] / 2.0, y: r[1] + r[3] / 2.0, z: 0.0, yaw: 0.0, pitch: 0.0, w: r[2], h: r[3] } }
+    fn mix(a: Pose, b: Pose, t: f32) -> Pose { Pose { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: mix(a.z, b.z, t), yaw: mix(a.yaw, b.yaw, t), pitch: mix(a.pitch, b.pitch, t), w: mix(a.w, b.w, t), h: mix(a.h, b.h, t) } }
+}
+
+/// Angle on the ring of a window `d` places away from the front one, of `n`. Few windows sit side by side; from four on the
+/// ring is closed and the last one is next to the first. With many, the front ones keep their distance and the back is crowded.
+fn angle(d: f32, n: usize) -> f32 {
+    use std::f32::consts::PI;
+    if n <= 3 { return (d * 0.95).clamp(-2.2, 2.2); }
+    let n = n as f32; let d = d - (d / n).round() * n; let t = (2.0 * d / n).abs().min(1.0);
+    let p = (0.75f32.ln() / (1.0 - 2.0 / n).ln()).max(1.0); // the neighbours are at least 45 degrees away
+    d.signum() * PI * (1.0 - (1.0 - t).powf(p))
+}
+
 pub struct Win {
+    /// how far it has left its workspace for the ring
+    ring: Glide,
     pub hwnd: isize,
     /// None: on every workspace
     pub desk: Option<usize>,
@@ -83,12 +116,16 @@ pub struct Win {
     /// a dropped window glides from here (screen pixels) to its place; 0..1
     pub from: Option<(Rect, f32)>,
 }
+impl Win {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(hwnd: isize, desk: Option<usize>, at: Rect, small: bool, title: String, exe: String, icon: String, pic: Option<Tex>) -> Win { Win { ring: Glide::default(), hwnd, desk, at, small, title, exe, icon, shown: if pic.is_some() { 1.0 } else { 0.0 }, pic, from: None } }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase { Opening, Open, Closing }
 
 #[derive(Debug, PartialEq)]
-pub enum Act { None, Pick(usize, Option<usize>), Move(usize, usize), Cancel, Navigated }
+pub enum Act { None, Pick(usize, Option<usize>), Move(usize, usize), Cancel, Navigated, Dived }
 
 pub struct Scene {
     pub w: f32, pub h: f32, pub dpi: f32,
@@ -117,15 +154,33 @@ pub struct Scene {
     press: Option<([f32; 2], Option<usize>)>,
     pub drag: Option<usize>, grab: [f32; 2], mouse: [f32; 2],
     wheel: i32,
+    /// where the pointer was at first: it only counts once it has moved, or scrolling would go to whatever it rests on
+    rest: Option<[f32; 2]>, awake: bool,
+    /// inside a workspace: its windows form a ring
+    pub inside: bool,
+    /// the part of the screen that is in view: centre and width
+    cam: Spring,
+    /// which window of each workspace is in front
+    turns: Vec<Glide>,
+    /// zoom in the ring: 0 = all of it, 1 = the front window fills the view
+    near: Glide,
+    /// the view leans towards the pointer, -1..1
+    lean: [Glide; 2],
+    /// closing out of the ring always flies into the window
+    deep: bool,
+    /// a hand on the ring: pointer x and turn when it was grabbed, last x and speed
+    spin: Option<(f32, f32, f32, f32)>,
 }
+
+const NEAR: f32 = 0.4;
 
 impl Scene {
     pub fn new(w: f32, h: f32, dpi: f32, layout: &str, kind: &str, cfg: AnimCfg, names: Vec<String>, cur: usize) -> Scene {
-        let tiles = places(layout, names.len(), cur).into_iter().map(Spring::at).collect();
+        let tiles = places(layout, names.len(), cur).into_iter().map(Spring::at).collect(); let turns = vec![Glide::default(); names.len()];
         Scene { w, h, dpi, layout: layout.into(), kind: kind.into(), cfg, names, wins: vec![], cur, sel: cur, query: String::new(), phase: Phase::Opening, e: 0.0, raw: 0.0, focus: cur, tiles, base: vec![], group0: 1.0, snap0: 0.0,
-            snap: None, old: None, hover_tile: None, hover_win: None, foc: None, press: None, drag: None, grab: [0.0; 2], mouse: [-1.0; 2], wheel: 0 }
+            snap: None, old: None, hover_tile: None, hover_win: None, foc: None, press: None, drag: None, grab: [0.0; 2], mouse: [-1.0; 2], wheel: 0, rest: None, awake: false, inside: false, cam: Spring::at([0.5, 0.5, 1.0]), turns, near: Glide::at(NEAR), lean: Default::default(), deep: false, spin: None }
     }
-    fn grouped(&self) -> bool { matches!(self.kind.as_str(), "float" | "fade") }
+    fn grouped(&self) -> bool { !self.deep && matches!(self.kind.as_str(), "float" | "fade") }
 
     /// Set the time of opening or closing (0..1).
     pub fn time(&mut self, raw: f32) {
@@ -135,14 +190,19 @@ impl Scene {
 
     /// Turn around and grow `to` into the whole screen, from wherever everything is.
     pub fn close(&mut self, to: usize) {
+        self.deep = self.wins.iter().any(|w| w.ring.x > 0.02);
         self.base = self.rects(); self.group0 = self.group();
         let shown = self.snap_alpha();
         self.snap0 = if to == self.focus { shown } else { 0.0 };
         if to != self.focus { if let Some(t) = self.snap.take() { self.old = Some((self.focus, t, shown)); } }
-        self.focus = to; self.phase = Phase::Closing; self.time(0.0); self.drag = None; self.press = None;
+        self.focus = to; self.phase = Phase::Closing; self.time(0.0); self.drag = None; self.press = None; self.spin = None;
     }
 
     fn home(&self, i: usize) -> Rect { let [x, y, w] = self.tiles[i].x; [(x - w / 2.0) * self.w, (y - w / 2.0) * self.h, w * self.w, w * self.h] }
+    /// `home` as the camera sees it.
+    fn seen(&self, i: usize) -> Rect { let r = self.home(i); let [x, y, w] = self.cam.x; let k = 1.0 / w; [(r[0] - (x - w / 2.0) * self.w) * k, (r[1] - (y - w / 2.0) * self.h) * k, r[2] * k, r[3] * k] }
+    /// How far the camera has gone into the workspace, 0..1.
+    fn depth(&self) -> f32 { let w = self.tiles[self.sel].to[2]; ((1.0 - self.cam.x[2]) / (1.0 - w)).clamp(0.0, 1.0) }
     fn group(&self) -> f32 { if !self.grouped() { 1.0 } else { self.e.clamp(0.0, 1.0) * if self.phase == Phase::Closing { self.group0 } else { 1.0 } } }
     fn snap_alpha(&self) -> f32 {
         if self.grouped() || self.phase == Phase::Open { return 0.0; }
@@ -153,13 +213,13 @@ impl Scene {
     /// Where every tile is right now, and how opaque.
     fn rects(&self) -> Vec<(Rect, f32)> {
         let n = self.tiles.len(); let closing = self.phase == Phase::Closing;
-        let at: Vec<(Rect, f32)> = if closing { self.base.clone() } else { (0..n).map(|i| (self.home(i), 1.0)).collect() };
+        let at: Vec<(Rect, f32)> = if closing { self.base.clone() } else { (0..n).map(|i| (self.seen(i), 1.0)).collect() };
         if self.phase == Phase::Open { return at; }
         let f = at[self.focus].0; let k = self.w / f[2]; let c = [self.w / 2.0, self.h / 2.0];
         (0..n).map(|i| {
             let (t, a) = at[i];
             let shrink = |s: f32, dx: f32, dy: f32| [t[0] + t[2] * (1.0 - s) / 2.0 + dx, t[1] + t[3] * (1.0 - s) / 2.0 + dy, t[2] * s, t[3] * s];
-            match self.kind.as_str() {
+            match if self.deep { "zoom" } else { self.kind.as_str() } {
                 // the camera moves back from the current workspace
                 "zoom" => (mix4([(t[0] - f[0]) * k, (t[1] - f[1]) * k, t[2] * k, t[3] * k], t, self.e), mix(1.0, a, self.e.clamp(0.0, 1.0))),
                 "cascade" if i == self.focus => (mix4([0.0, 0.0, self.w, self.h], t, self.e), mix(1.0, a, self.e.clamp(0.0, 1.0))),
@@ -194,9 +254,71 @@ impl Scene {
         match w.from { Some((f, t)) => mix4(f, r, 1.0 - (1.0 - t).powi(3)), None => r }
     }
 
+    // ---- the ring ----
+    fn ring(&self, desk: usize) -> Vec<usize> { self.on(desk).collect() }
+    /// The window in front.
+    pub fn front(&self) -> Option<usize> { let v = self.ring(self.sel); let n = v.len() as isize; (n > 0).then(|| v[(self.turns[self.sel].to.round() as isize).rem_euclid(n) as usize]) }
+    /// Its share of the way from its place in the workspace to the ring.
+    fn lifted(&self, i: usize) -> f32 { self.wins[i].ring.x * if self.phase == Phase::Closing { self.e.clamp(0.0, 1.0) } else { 1.0 } }
+    fn aspect(&self, i: usize) -> f32 {
+        let w = &self.wins[i]; let a = if let Some(t) = &w.pic { let (x, y) = t.size(); x as f32 / y.max(1) as f32 } else if w.small { 1.6 } else { w.at[2] * self.w / (w.at[3] * self.h).max(1.0) };
+        a.clamp(0.4, 3.0)
+    }
+    /// Pose of window `i`, the `k`th of `n` on `desk`, whose tile is at `tile`.
+    fn pose(&self, i: usize, k: usize, n: usize, desk: usize, tile: Rect) -> Pose {
+        let flat = Pose::flat(self.window(i, desk, tile)); let up = self.lifted(i); if up <= 0.0 { return flat; }
+        let turn = &self.turns[desk]; let near = self.near.x.clamp(-0.3, 1.3); let (w, h) = (self.w, self.h);
+        let th = angle(k as f32 - turn.x, n); let a = self.aspect(i);
+        let hh = (w * mix(0.46, 0.80, near) / a).min(h * mix(0.50, 0.80, near)); let z = (1.0 - th.cos()) * w * 0.55;
+        let ring = Pose { x: w / 2.0 + th.sin() * w * mix(0.47, 0.62, near), y: h * 0.47 - z * mix(0.27, 0.07, near), z,
+            yaw: th.sin() * 0.85 + (turn.v * 0.05).clamp(-0.4, 0.4) + self.lean[0].x * 0.07, pitch: self.lean[1].x * 0.05, w: hh * a, h: hh };
+        // out of its place in a small arc towards the viewer
+        let mut p = Pose::mix(flat, ring, up); p.z -= (up * (1.0 - up)).max(0.0) * 0.5 * w * 0.35; p
+    }
+    /// The rows of the matrix from a point of the window's plane (its centre is 0, 0) to the screen; `floor`: mirrored there.
+    fn project(&self, p: &Pose, floor: Option<f32>) -> [[f32; 4]; 3] {
+        let f = 1.3 * self.w; let (ex, ey) = (self.w * (0.5 + 0.10 * self.lean[0].x), self.h * (0.5 + 0.08 * self.lean[1].x));
+        let (sy, cy) = p.yaw.sin_cos(); let (sp, cp) = p.pitch.sin_cos();
+        let (y0, y1) = match floor { Some(g) => (2.0 * g - p.y, -cp), None => (p.y, cp) };
+        let d = [sy / f, sp / f, 1.0 + p.z / f]; // distance, 1 on the screen
+        let x = [cy + ex * d[0], ex * d[1], p.x - ex + ex * d[2]]; let y = [ey * d[0], y1 + ey * d[1], y0 - ey + ey * d[2]];
+        [std::array::from_fn(|i| if i < 3 { x[i] * 2.0 / self.w - d[i] } else { 0.0 }), std::array::from_fn(|i| if i < 3 { d[i] - y[i] * 2.0 / self.h } else { 0.0 }), [d[0], d[1], d[2], 0.0]]
+    }
+    /// The corners on the screen.
+    fn corners(&self, p: &Pose) -> [[f32; 2]; 4] {
+        let m = self.project(p, None);
+        [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, b)| { let q = [a * p.w, b * p.h, 1.0]; let at = |r: [f32; 4]| r[0] * q[0] + r[1] * q[1] + r[2]; let w = at(m[2]).max(0.01); [(at(m[0]) / w + 1.0) / 2.0 * self.w, (1.0 - at(m[1]) / w) / 2.0 * self.h] })
+    }
+    /// Windows of a workspace that are on the ring or on their way, the furthest first.
+    fn lifted_poses(&self, desk: usize, tile: Rect) -> Vec<(usize, Pose, f32)> {
+        let v = self.ring(desk); let n = v.len();
+        let mut p: Vec<_> = v.iter().enumerate().filter(|(_, &i)| self.lifted(i) > 0.0 && (self.wins[i].desk.is_some() || desk == self.sel)).map(|(k, &i)| (i, self.pose(i, k, n, desk, tile), angle(k as f32 - self.turns[desk].x, n))).collect();
+        p.sort_by(|a, b| b.1.z.total_cmp(&a.1.z)); p
+    }
+    fn ring_at(&self, at: [f32; 2]) -> Option<usize> {
+        let r = self.rects()[self.sel].0;
+        self.lifted_poses(self.sel, r).into_iter().rev().find(|(_, p, _)| { let c = self.corners(p); (0..4).all(|i| { let (a, b) = (c[i], c[(i + 1) % 4]); (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]) >= 0.0 }) }).map(|x| x.0)
+    }
+    /// Go into the selected workspace, with this window in front.
+    pub fn dive(&mut self, front: Option<usize>) -> Act {
+        self.inside = true; self.near = Glide { to: NEAR, ..self.near }; self.wheel = 0; self.drag = None;
+        let k = front.and_then(|f| self.ring(self.sel).iter().position(|&i| i == f)).unwrap_or(0); self.turns[self.sel] = Glide::at(k as f32); self.foc = None; Act::Dived
+    }
+    fn rise(&mut self) -> Act { self.inside = false; self.wheel = 0; self.spin = None; self.foc = None; Act::Dived }
+    pub fn turn(&mut self, by: isize) -> Act {
+        let n = self.ring(self.sel).len(); if n < 2 { return Act::None; }
+        let t = &mut self.turns[self.sel]; let to = t.to.round() + by as f32;
+        t.to = if n <= 3 { to.rem_euclid(n as f32) } else { to }; Act::Navigated
+    }
+    /// The overview key once more: into the workspace, then from window to window.
+    pub fn again(&mut self) -> Act { if self.inside { self.turn(1) } else { let f = self.foc; self.dive(f) } }
+    /// Something other than pictures is on the move.
+    pub fn travelling(&self) -> bool { self.cam.v != [0.0; 3] || self.near.v != 0.0 || self.turns[self.sel].v != 0.0 || self.wins.iter().any(|w| w.ring.v != 0.0) }
+
     fn order(&self) -> Vec<usize> { let top = if self.phase == Phase::Open { self.sel } else { self.focus }; (0..self.tiles.len()).filter(|&i| i != top).chain([top]).collect() }
     pub fn tile_at(&self, p: [f32; 2]) -> Option<usize> { let r = self.rects(); self.order().into_iter().rev().find(|&i| has(r[i].0, p)) }
     pub fn window_at(&self, p: [f32; 2]) -> Option<(usize, usize)> {
+        if self.inside { return self.ring_at(p).map(|i| (i, self.sel)); }
         let t = self.tile_at(p)?; let r = self.rects()[t].0;
         let hit = |small: bool| self.on(t).find(|&i| self.wins[i].small == small && has(self.window(i, t, r), p));
         hit(true).or_else(|| hit(false)).map(|i| (i, t))
@@ -216,6 +338,19 @@ impl Scene {
     // ---- input ----
     pub fn mouse(&mut self, p: [f32; 2]) {
         self.mouse = p;
+        if !self.awake { let r = *self.rest.get_or_insert(p); if self.press.is_none() && (p[0] - r[0]).hypot(p[1] - r[1]) < 5.0 * self.dpi { return; } self.awake = true; }
+        self.lean[0].to = (p[0] / self.w * 2.0 - 1.0).clamp(-1.0, 1.0); self.lean[1].to = (p[1] / self.h * 2.0 - 1.0).clamp(-1.0, 1.0);
+        if self.inside {
+            // take hold of the ring and turn it
+            if let (Some((from, _)), None) = (self.press, self.spin) { if (p[0] - from[0]).abs() > 8.0 * self.dpi { self.spin = Some((p[0], self.turns[self.sel].x, p[0], 0.0)); } }
+            if let Some((x0, t0, last, v)) = &mut self.spin {
+                let by = -(p[0] - *x0) / (0.30 * self.w); *v = mix(*v, *last - p[0], 0.4); *last = p[0];
+                let n = self.wins.iter().filter(|w| w.desk.is_none_or(|d| d == self.sel)).count() as f32; let to = *t0 + by;
+                self.turns[self.sel].to = if n <= 3.0 { to.clamp(-0.3, (n - 0.7).max(0.0)) } else { to };
+            }
+            self.hover_tile = None; self.hover_win = if self.spin.is_some() { None } else { self.ring_at(p) };
+            return;
+        }
         if let (Some((from, Some(w))), None) = (self.press, self.drag) {
             if (p[0] - from[0]).hypot(p[1] - from[1]) > 6.0 * self.dpi {
                 if let Some(t) = self.tile_at(from) { let r = self.window(w, t, self.rects()[t].0); self.grab = [(from[0] - r[0]) / r[2], (from[1] - r[1]) / r[3]]; self.drag = Some(w); }
@@ -226,6 +361,15 @@ impl Scene {
     pub fn down(&mut self, p: [f32; 2]) { self.press = Some((p, self.window_at(p).map(|h| h.0))); }
     pub fn up(&mut self, p: [f32; 2]) -> Act {
         self.mouse(p);
+        if self.inside {
+            self.press = None;
+            if let Some((_, _, _, v)) = self.spin.take() {
+                // let go: it rolls on a little and stops with a window in front
+                let n = self.ring(self.sel).len() as f32; let t = &mut self.turns[self.sel]; let to = (t.to + (v / (0.30 * self.w) * 7.0).clamp(-3.0, 3.0)).round();
+                t.to = if n <= 3.0 { to.clamp(0.0, (n - 1.0).max(0.0)) } else { to }; return Act::Navigated;
+            }
+            return match self.ring_at(p) { Some(i) => Act::Pick(self.sel, Some(i)), None => self.rise() };
+        }
         let Some((from, _)) = self.press.take() else { return Act::None };
         if let Some(w) = self.drag {
             let here = self.dragged(w); self.drag = None; let t = self.tile_at(p);
@@ -238,10 +382,33 @@ impl Scene {
             _ => Act::None,
         }
     }
+    /// The wheel zooms: from the workspaces into one of them, closer to the window in front, into that window, and back out.
     /// One notch is 120; touchpads send many small steps.
-    pub fn scroll(&mut self, delta: i32) -> Act { self.wheel += delta; if self.wheel.abs() < 120 { return Act::None; } let d = if self.wheel > 0 { -1 } else { 1 }; self.wheel = 0; self.go(d) }
+    pub fn zoom(&mut self, delta: i32) -> Act {
+        if self.inside {
+            let to = self.near.to + delta as f32 / 120.0 * 0.3;
+            if to > 1.2 { return match self.front() { Some(i) => Act::Pick(self.sel, Some(i)), None => Act::None }; }
+            if to < -0.1 { return self.rise(); }
+            self.near.to = to; return Act::None;
+        }
+        self.wheel = (self.wheel + delta).max(0); if self.wheel < 120 { return Act::None; }
+        // into the workspace under the pointer
+        let win = self.hover_win.or(self.foc); if let Some(t) = self.hover_tile { if t != self.sel { self.select(t); } }
+        self.dive(win)
+    }
+    /// Sideways: the previous or next one.
+    pub fn scroll(&mut self, delta: i32) -> Act { self.wheel += delta; if self.wheel.abs() < 120 { return Act::None; } let d = if self.wheel > 0 { -1 } else { 1 }; self.wheel = 0; if self.inside { self.turn(d) } else { self.go(d) } }
+    /// Another workspace while inside one: its windows come out as the others go back.
+    fn hop(&mut self, by: isize) -> Act { let a = self.go(by); if a == Act::Navigated { self.near.to = NEAR; self.turns[self.sel] = Glide::default(); } a }
     pub fn key(&mut self, vk: u32, shift: bool) -> Act {
         let row = if self.layout == "grid" { grid_columns(self.tiles.len()) as isize } else { 1 };
+        if self.inside { match vk {
+            0x1B if self.query.is_empty() => return self.rise(),
+            0x25 => return self.turn(-1), 0x27 => return self.turn(1), 0x26 => return self.hop(-1), 0x28 => return self.hop(1),
+            0x09 => return self.turn(if shift { -1 } else { 1 }),
+            0x0D => return Act::Pick(self.sel, self.front()),
+            _ => {}
+        } }
         match vk {
             0x1B if !self.query.is_empty() => { self.query.clear(); self.foc = None; Act::None }
             0x1B => Act::Cancel,
@@ -265,12 +432,21 @@ impl Scene {
     fn search(&mut self) {
         self.foc = None; if self.query.is_empty() { return; }
         let n = self.tiles.len();
-        if let Some((d, w)) = (0..n).map(|k| (self.sel + k) % n).find_map(|d| self.on(d).find(|&i| self.matches(i)).map(|w| (d, w))) { if d != self.sel { self.select(d); } self.foc = Some(w); }
+        if let Some((d, w)) = (0..n).map(|k| (self.sel + k) % n).find_map(|d| self.on(d).find(|&i| self.matches(i)).map(|w| (d, w))) { if d != self.sel { self.select(d); } self.foc = Some(w);
+            if self.inside { let v = self.ring(d); let n = v.len() as f32; let k = v.iter().position(|&i| i == w).unwrap_or(0) as f32; let t = &mut self.turns[d]; t.to = if n <= 3.0 { k } else { k + ((t.to - k) / n).round() * n }; }
+        }
     }
 
     /// Let time pass. True while something moves.
     pub fn advance(&mut self, dt: f32) -> bool {
         let mut busy = self.drag.is_some();
+        if self.phase != Phase::Closing {
+            self.cam.to = if self.inside { self.tiles[self.sel].to } else { [0.5, 0.5, 1.0] };
+            busy |= self.cam.step(dt) | self.near.step(dt, 14.0);
+            for t in &mut self.turns { busy |= t.step(dt, if self.spin.is_some() { 40.0 } else { 11.0 }); }
+            for w in &mut self.wins { w.ring.to = (self.inside && w.desk.is_none_or(|d| d == self.sel)) as u32 as f32; busy |= w.ring.step(dt, 13.0); }
+            let ring = self.wins.iter().any(|w| w.ring.x > 0.0); for l in &mut self.lean { if !ring { *l = Glide::at(l.to); } busy |= l.step(dt, 7.0); }
+        }
         for s in &mut self.tiles { busy |= s.step(dt); }
         for w in &mut self.wins {
             if w.pic.is_some() && w.shown < 1.0 { w.shown = (w.shown + dt / 0.14).min(1.0); busy = true; }
@@ -292,12 +468,15 @@ impl Scene {
 /// Matches the cbuffer in overview.hlsl.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Quad { res: [f32; 2], radius: f32, clip_radius: f32, rect: Rect, uv: [f32; 4], clip: Rect, tint: [f32; 4], border: [f32; 4], alpha: f32, bw: f32, soft: f32, kind: f32 }
+struct Quad { res: [f32; 2], radius: f32, clip_radius: f32, rect: Rect, uv: [f32; 4], clip: Rect, tint: [f32; 4], border: [f32; 4], alpha: f32, bw: f32, soft: f32, kind: f32, m: [[f32; 4]; 3], blur: f32, layer: f32, _pad: [f32; 2] }
 
 pub struct Look { pub light: bool, pub accent: [f32; 3] }
 
 pub struct Painter {
-    dev: ID3D11Device, ctx: ID3D11DeviceContext, vs: ID3D11VertexShader, ps: ID3D11PixelShader, vs_full: ID3D11VertexShader, ps_blur: ID3D11PixelShader, cb: ID3D11Buffer, smp: ID3D11SamplerState, blend: ID3D11BlendState,
+    dev: ID3D11Device, ctx: ID3D11DeviceContext, vs: ID3D11VertexShader, ps: ID3D11PixelShader, vs_full: ID3D11VertexShader, ps_blur: ID3D11PixelShader, cb: ID3D11Buffer, smp: ID3D11SamplerState, blend: ID3D11BlendState, both: ID3D11RasterizerState, sharp: ID3D11SamplerState,
+    depth: ID3D11DepthStencilView, cover: ID3D11DepthStencilState, test: ID3D11DepthStencilState,
+    /// what `draw` has put together so far, back to front
+    list: std::cell::RefCell<Vec<(Option<ID3D11ShaderResourceView>, Quad)>>,
     w: f32, h: f32,
     texts: HashMap<(String, i32, i32), (Tex, f32, f32)>,
     pub icons: HashMap<String, Option<Tex>>,
@@ -343,11 +522,19 @@ impl Painter {
             dev.CreateVertexShader(&c("VSFull", s!("vs_4_0"))?, None, Some(&mut vf)).map_err(err)?;
             dev.CreatePixelShader(&c("Blur", s!("ps_4_0"))?, None, Some(&mut pb)).map_err(err)?;
             dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: std::mem::size_of::<Quad>() as u32, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut cb)).map_err(err)?;
-            dev.CreateSamplerState(&D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP, AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ComparisonFunc: D3D11_COMPARISON_NEVER, MaxAnisotropy: 1, ..Default::default() }, Some(&mut smp)).map_err(err)?;
+            dev.CreateSamplerState(&D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP, AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ComparisonFunc: D3D11_COMPARISON_NEVER, MaxAnisotropy: 4, ..Default::default() }, Some(&mut smp)).map_err(err)?;
             let mut b = D3D11_BLEND_DESC::default();
             b.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable: true.into(), SrcBlend: D3D11_BLEND_SRC_ALPHA, DestBlend: D3D11_BLEND_INV_SRC_ALPHA, BlendOp: D3D11_BLEND_OP_ADD, SrcBlendAlpha: D3D11_BLEND_ONE, DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA, BlendOpAlpha: D3D11_BLEND_OP_ADD, RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8 };
             dev.CreateBlendState(&b, Some(&mut blend)).map_err(err)?;
-            Ok(Painter { dev: dev.clone(), ctx: ctx.clone(), vs: vs.ok_or("vs")?, ps: ps.ok_or("ps")?, vs_full: vf.ok_or("vs")?, ps_blur: pb.ok_or("ps")?, cb: cb.ok_or("cb")?, smp: smp.ok_or("sampler")?, blend: blend.ok_or("blend")?, w: w as f32, h: h as f32,
+            let mut both = None; // both sides: a mirror image is seen from the back
+            dev.CreateRasterizerState(&D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), ..Default::default() }, Some(&mut both)).map_err(err)?;
+            let (mut dt, mut depth, mut cover, mut test, mut sharp) = (None, None, None, None, None);
+            dev.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_D32_FLOAT, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_DEPTH_STENCIL.0 as u32, ..Default::default() }, None, Some(&mut dt)).map_err(err)?;
+            dev.CreateDepthStencilView(&dt.ok_or("depth")?, None, Some(&mut depth)).map_err(err)?;
+            let ds = |write| D3D11_DEPTH_STENCIL_DESC { DepthEnable: true.into(), DepthWriteMask: if write { D3D11_DEPTH_WRITE_MASK_ALL } else { D3D11_DEPTH_WRITE_MASK_ZERO }, DepthFunc: D3D11_COMPARISON_LESS_EQUAL, ..Default::default() };
+            dev.CreateDepthStencilState(&ds(true), Some(&mut cover)).map_err(err)?; dev.CreateDepthStencilState(&ds(false), Some(&mut test)).map_err(err)?;
+            dev.CreateSamplerState(&D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_ANISOTROPIC, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP, AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ComparisonFunc: D3D11_COMPARISON_NEVER, MaxAnisotropy: 4, ..Default::default() }, Some(&mut sharp)).map_err(err)?;
+            Ok(Painter { sharp: sharp.ok_or("sampler")?, depth: depth.ok_or("depth")?, cover: cover.ok_or("depth")?, test: test.ok_or("depth")?, list: Default::default(), both: both.ok_or("rasterizer")?, dev: dev.clone(), ctx: ctx.clone(), vs: vs.ok_or("vs")?, ps: ps.ok_or("ps")?, vs_full: vf.ok_or("vs")?, ps_blur: pb.ok_or("ps")?, cb: cb.ok_or("cb")?, smp: smp.ok_or("sampler")?, blend: blend.ok_or("blend")?, w: w as f32, h: h as f32,
                 texts: HashMap::new(), icons: HashMap::new(), blurred: None, timer: Timer::new(dev)?, look: Look { light: false, accent: [0.3, 0.6, 1.0] }, slow: 0, slow_since: std::time::Instant::now(), repeat: std::env::var("HYPRDOWS_FX_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1) })
         }
     }
@@ -392,15 +579,16 @@ impl Painter {
         self.blurred = Some(b); Ok(())
     }
 
-    fn blank(&self) -> Quad { let all = [0.0, 0.0, self.w, self.h]; Quad { res: [self.w, self.h], radius: 0.0, clip_radius: 0.0, rect: all, uv: [0.0, 0.0, 1.0, 1.0], clip: all, tint: [0.0; 4], border: [0.0; 4], alpha: 1.0, bw: 0.0, soft: 0.0, kind: 0.0 } }
+    fn blank(&self) -> Quad { let all = [0.0, 0.0, self.w, self.h]; Quad { res: [self.w, self.h], radius: 0.0, clip_radius: 0.0, rect: all, uv: [0.0, 0.0, 1.0, 1.0], clip: all, tint: [0.0; 4], border: [0.0; 4], alpha: 1.0, bw: 0.0, soft: 0.0, kind: 0.0, m: [[2.0 / self.w, 0.0, -1.0, 0.0], [0.0, -2.0 / self.h, 1.0, 0.0], [0.0, 0.0, 1.0, 0.0]], blur: 0.0, layer: 0.0, _pad: [0.0; 2] } }
 
+    /// For something in space: its rectangle says nothing about where it is on the screen.
+    fn put3(&self, t: Option<&Tex>, q: Quad) {
+        if q.alpha <= 0.002 { return; }
+        self.list.borrow_mut().push((t.map(|t| t.srv.clone()), q));
+    }
     fn put(&self, t: Option<&Tex>, q: Quad) {
         if q.alpha <= 0.002 || q.rect[2] <= 0.0 || q.rect[0] > self.w + q.soft || q.rect[1] > self.h + q.soft || q.rect[0] + q.rect[2] < -q.soft || q.rect[1] + q.rect[3] < -q.soft { return; }
-        unsafe {
-            self.ctx.UpdateSubresource(&self.cb, 0, None, &q as *const _ as *const _, 0, 0);
-            self.ctx.PSSetShaderResources(0, Some(&[t.map(|t| t.srv.clone())]));
-            for _ in 0..self.repeat { self.ctx.Draw(4, 0); }
-        }
+        self.list.borrow_mut().push((t.map(|t| t.srv.clone()), q));
     }
     fn fill(&self, rect: Rect, radius: f32, c: [f32; 3], alpha: f32, clip: Option<(Rect, f32)>) { let b = self.blank(); let (cr, r) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect, radius, tint: [c[0], c[1], c[2], 1.0], alpha, clip: cr, clip_radius: r, ..b }); }
     fn ring(&self, rect: Rect, radius: f32, bw: f32, c: [f32; 3], alpha: f32, clip: Option<(Rect, f32)>) { let b = self.blank(); let (cr, r) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect, radius, bw, border: [c[0], c[1], c[2], 1.0], alpha, clip: cr, clip_radius: r, kind: 4.0, ..b }); }
@@ -412,6 +600,25 @@ impl Painter {
     }
     fn icon(&self, key: &str, rect: Rect, alpha: f32, clip: Option<(Rect, f32)>) { if let Some(Some(t)) = self.icons.get(key) { let b = self.blank(); let (cr, r) = clip.unwrap_or((b.clip, 0.0)); self.put(Some(t), Quad { rect, alpha, clip: cr, clip_radius: r, kind: 3.0, ..b }); } }
 
+    /// Under the ring: the window in front, and where it is.
+    fn caption(&mut self, sc: &Scene, alpha: f32, ink: [f32; 3]) {
+        let v = sc.ring(sc.sel); let n = v.len(); let y = sc.h * 0.885; let place = if sc.names[sc.sel].is_empty() { format!("Workspace {}", sc.sel + 1) } else { format!("{}  {}", sc.sel + 1, sc.names[sc.sel]) };
+        let Some(i) = sc.front() else { self.write("No windows here", sc.w / 2.0, sc.h * 0.47, 24.0 * sc.dpi, 600, ink, alpha * 0.8); self.write(&place, sc.w / 2.0, y, 13.5 * sc.dpi, 500, ink, alpha * 0.7); return };
+        // the title changes hands halfway between two windows
+        let t = sc.turns[sc.sel].x; let a = alpha * (1.0 - 1.6 * (t - t.round()).abs()).clamp(0.0, 1.0); let i = if n > 0 { v[(t.round() as isize).rem_euclid(n as isize) as usize] } else { i };
+        let w = &sc.wins[i]; let name: String = if w.title.chars().count() > 60 { w.title.chars().take(59).chain(['\u{2026}']).collect() } else { w.title.clone() };
+        let s = 26.0 * sc.dpi; let tw = self.label(&name, 19.0 * sc.dpi, 600).map_or(0.0, |l| l.1); let x = sc.w / 2.0;
+        self.write(&name, x + (s + 10.0 * sc.dpi) / 2.0, y, 19.0 * sc.dpi, 600, ink, a);
+        self.icon(&w.icon.clone(), [x - (tw + s + 10.0 * sc.dpi) / 2.0, y - s / 2.0, s, s], a, None);
+        self.write(&place, x, y + 27.0 * sc.dpi, 12.5 * sc.dpi, 500, ink, alpha * 0.65);
+        // one dot per window, a longer one for the window in front
+        if n > 1 && n <= 24 {
+            let (d, gap) = (6.0 * sc.dpi, 7.0 * sc.dpi); let near = |k: usize| { let o = k as f32 - t; let o = if n > 3 { o - (o / n as f32).round() * n as f32 } else { o }; (1.0 - o.abs()).max(0.0) };
+            let total = n as f32 * (d + gap) - gap + 14.0 * sc.dpi; let mut at = x - total / 2.0;
+            for k in 0..n { let on = near(k); let w = d + 14.0 * sc.dpi * on; let c = std::array::from_fn(|j| mix(ink[j], self.look.accent[j], on)); self.fill([at, y + 48.0 * sc.dpi, w, d], d / 2.0, c, alpha * mix(0.35, 1.0, on), None); at += w + gap; }
+        }
+    }
+
     fn window(&self, sc: &Scene, i: usize, r: Rect, scale: f32, alpha: f32, clip: Option<(Rect, f32)>) {
         let w = &sc.wins[i]; let b = self.blank(); let (cr, cl) = clip.unwrap_or((b.clip, 0.0));
         let radius = (8.0 * sc.dpi * scale).max(3.0) * if w.at[2] > 0.99 && w.at[3] > 0.9 { 0.0 } else { 1.0 };
@@ -422,20 +629,80 @@ impl Painter {
         if let Some(p) = &w.pic { self.put(Some(p), Quad { rect: r, radius, border: edge, bw: 1.0, alpha: alpha * w.shown, clip: cr, clip_radius: cl, ..b }); }
     }
 
+    /// A window on the ring, with its mirror image on the floor. `th`: its angle there.
+    fn card(&self, sc: &Scene, i: usize, p: &Pose, th: f32, alpha: f32) {
+        let w = &sc.wins[i]; let up = sc.lifted(i); let light = self.look.light; let b = self.blank(); let m = sc.project(p, None);
+        let far = (p.z / (1.1 * sc.w)).clamp(0.0, 1.0); let front = (1.0 - th.abs() / 0.6).clamp(0.0, 1.0) * up; let hover = sc.hover_win == Some(i);
+        let rect = [-p.w / 2.0, -p.h / 2.0, p.w, p.h]; let radius = mix(4.0, 14.0, up) * sc.dpi; let any = [-1e6, -1e6, 2e6, 2e6];
+        let veil = if light { [0.90, 0.90, 0.93] } else { [0.03, 0.03, 0.05] }; let dim = if sc.matches(i) { 0.62 * far } else { 0.8 };
+        let q = Quad { rect, radius, clip: any, m, ..b };
+        if self.slow < 2 {
+            self.put3(None, Quad { rect: [rect[0], rect[1] + 16.0 * sc.dpi, p.w, p.h], soft: 70.0 * sc.dpi, tint: [0.0, 0.0, 0.0, 1.0], alpha: 0.6 * alpha, kind: 2.0, ..q });
+            // a glow in the accent colour behind the window in front
+            if front > 0.0 { let a = self.look.accent; self.put3(None, Quad { soft: 120.0 * sc.dpi, tint: [a[0], a[1], a[2], 1.0], alpha: 0.34 * front * alpha, kind: 2.0, ..q }); }
+        }
+        let body = |pic: Option<&Tex>, kind: f32, m, alpha: f32, soft: f32| {
+            let c = if light { 0.93 } else { 0.15 };
+            if pic.is_none() || w.shown < 1.0 { self.put3(None, Quad { tint: [mix(c, veil[0], dim), mix(c, veil[1], dim), mix(c + 0.015, veil[2], dim), 1.0], alpha, kind, m, soft, ..q }); }
+            if let Some(t) = pic { self.put3(Some(t), Quad { tint: [veil[0], veil[1], veil[2], dim], alpha: alpha * w.shown, kind, m, soft, blur: far * 2.6, ..q }); }
+        };
+        if self.slow < 2 && up > 0.3 && far < 0.45 { body(w.pic.as_ref(), 5.0, sc.project(p, Some(p.y + p.h / 2.0 + 5.0 * sc.dpi)), 0.30 * alpha * step(0.3, 1.0, up) * (1.0 - 0.7 * far), 0.42); }
+        body(w.pic.as_ref(), 0.0, m, alpha, 0.0);
+        let icon = |r: Rect, a: f32| if let Some(Some(t)) = self.icons.get(&w.icon) { self.put3(Some(t), Quad { rect: r, radius: 0.0, alpha: a, kind: 3.0, ..q }); };
+        if w.pic.is_none() { let s = p.h * 0.34; icon([-s / 2.0, -s / 2.0, s, s], alpha * (1.0 - 0.6 * far)); }
+        else {
+            // always facing the viewer: turned with the window it would be a thin sliver
+            let c = sc.corners(p); let at = [(c[2][0] + c[3][0]) / 2.0, (c[2][1] + c[3][1]) / 2.0]; let s = 42.0 * sc.dpi / (1.0 + p.z / (1.3 * sc.w));
+            self.icon(&w.icon, [at[0] - s / 2.0, at[1] - s * 0.6, s, s], alpha * up * (1.0 - front) * (1.0 - 0.5 * far), None);
+        }
+        let (c, bw, a) = if hover { (self.look.accent, 3.0 * sc.dpi, 1.0) } else { (if light { [0.0; 3] } else { [1.0; 3] }, 1.0, 0.16) };
+        self.put3(None, Quad { kind: 4.0, bw, border: [c[0], c[1], c[2], 1.0], alpha: a * alpha, ..q });
+        if front > 0.0 && !hover { let c = self.look.accent; self.put3(None, Quad { kind: 4.0, bw: 2.5 * sc.dpi, border: [c[0], c[1], c[2], 1.0], alpha: front * alpha, ..q }); }
+    }
+
     /// Draw the whole overview.
     pub fn draw(&mut self, to: &ID3D11RenderTargetView, sc: &Scene) {
         unsafe {
             let x = &self.ctx;
             x.OMSetRenderTargets(Some(&[Some(to.clone())]), None); x.OMSetBlendState(&self.blend, None, u32::MAX);
             x.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: self.w, Height: self.h, MaxDepth: 1.0, ..Default::default() }]));
-            x.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            x.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP); x.RSSetState(&self.both);
             x.VSSetShader(&self.vs, None); x.PSSetShader(&self.ps, None);
             x.VSSetConstantBuffers(0, Some(&[Some(self.cb.clone())])); x.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())])); x.PSSetSamplers(0, Some(&[Some(self.smp.clone())]));
         }
         let ctx = self.ctx.clone(); let timed = self.timer.begin(&ctx);
         self.all(sc);
+        self.flush(to);
         if timed { self.timer.end(&ctx); }
-        unsafe { self.ctx.PSSetShaderResources(0, Some(&[None])); self.ctx.OMSetRenderTargets(None, None); self.ctx.OMSetBlendState(None, None, u32::MAX); }
+        unsafe { self.ctx.PSSetShaderResources(0, Some(&[None])); self.ctx.OMSetRenderTargets(None, None); self.ctx.OMSetBlendState(None, None, u32::MAX); self.ctx.RSSetState(None); }
+    }
+
+    /// Draw the list. First the insides of everything opaque go into the depth buffer, without colour: the GPU then skips
+    /// all that is hidden behind them, which is most of it when large windows overlap.
+    fn flush(&self, to: &ID3D11RenderTargetView) {
+        let mut list = self.list.take(); let n = list.len() as f32 + 1.0; let x = &self.ctx;
+        for (i, (_, q)) in list.iter_mut().enumerate() { q.layer = 1.0 - i as f32 / n; }
+        let send = |q: &Quad| unsafe { x.UpdateSubresource(&self.cb, 0, None, q as *const _ as *const _, 0, 0) };
+        unsafe {
+            x.ClearDepthStencilView(&self.depth, D3D11_CLEAR_DEPTH.0, 1.0, 0);
+            x.OMSetRenderTargets(None, Some(&self.depth)); x.OMSetDepthStencilState(&self.cover, 0); x.PSSetShader(None, None);
+            for (_, q) in list.iter().skip(1).filter(|(_, q)| q.kind == 0.0 && q.alpha >= 0.999) {
+                // well inside the rounded corners, and inside what it is clipped to
+                let shrink = |r: Rect, rad: f32| { let d = rad * 0.3 + 1.5; [r[0] + d, r[1] + d, r[0] + r[2] - d, r[1] + r[3] - d] };
+                let (a, c) = (shrink(q.rect, q.radius), shrink(q.clip, q.clip_radius)); let r = [a[0].max(c[0]), a[1].max(c[1]), a[2].min(c[2]), a[3].min(c[3])];
+                if (r[2] - r[0]) * (r[3] - r[1]) < 10_000.0 || r[2] <= r[0] { continue; }
+                send(&Quad { rect: [r[0] + 1.0, r[1] + 1.0, r[2] - r[0] - 2.0, r[3] - r[1] - 2.0], layer: q.layer + 0.4 / n, ..*q }); x.Draw(4, 0);
+            }
+            x.OMSetRenderTargets(Some(&[Some(to.clone())]), Some(&self.depth)); x.OMSetDepthStencilState(&self.test, 0); x.PSSetShader(&self.ps, None);
+            let mut sharp = false;
+            for (t, q) in &list {
+                // tilted pictures need the better filter
+                let s = q.kind == 0.0 && t.is_some() && (q.m[2][0].abs() + q.m[2][1].abs()) * self.w > 0.05;
+                if s != sharp { sharp = s; x.PSSetSamplers(0, Some(&[Some(if s { &self.sharp } else { &self.smp }.clone())])); }
+                send(q); x.PSSetShaderResources(0, Some(&[t.clone()])); for _ in 0..self.repeat { x.Draw(4, 0); }
+            }
+            x.OMSetDepthStencilState(None, 0);
+        }
     }
 
     fn all(&mut self, sc: &Scene) {
@@ -443,8 +710,8 @@ impl Painter {
         let blurred = self.blurred.clone(); let group = sc.group(); let e = sc.e.clamp(0.0, 1.0); let sa = sc.snap_alpha();
         let full = self.blank();
         if sc.grouped() && group < 1.0 { if let Some(t) = &sc.snap { self.put(Some(t), full); } if let Some((_, t, _)) = &sc.old { if sc.snap.is_none() { self.put(Some(t), full); } } }
-        let rects = sc.rects(); let tint = [veil[0], veil[1], veil[2], if light { 0.55 } else { 0.5 }];
-        if sc.grouped() || sc.phase == Phase::Open { self.put(blurred.as_ref(), Quad { tint, alpha: if sc.grouped() { step(0.0, 0.6, group) } else { 1.0 }, ..full }); }
+        let rects = sc.rects(); let depth = if sc.phase == Phase::Closing { sc.depth() * e } else { sc.depth() }; let tint = [veil[0], veil[1], veil[2], if light { 0.55 } else { 0.5 }];
+        if sc.phase == Phase::Open && depth >= 1.0 { /* the workspace fills the screen */ } else if sc.grouped() || sc.phase == Phase::Open { self.put(blurred.as_ref(), Quad { tint, alpha: if sc.grouped() { step(0.0, 0.6, group) } else { 1.0 }, ..full }); }
         else {
             // only around the large tile in front: at the start it hides nearly everything, and drawing twice costs time
             let m = 30.0 * sc.dpi; let f = rects[sc.focus].0; let (x0, y0) = ((f[0] + m).clamp(0.0, sc.w), (f[1] + m).clamp(0.0, sc.h)); let (x1, y1) = ((f[0] + f[2] - m).clamp(x0, sc.w), (f[1] + f[3] - m).clamp(y0, sc.h));
@@ -454,15 +721,15 @@ impl Painter {
         for i in sc.order() {
             let (r, a) = rects[i]; let a = a * group; if a <= 0.0 { continue; }
             let lead = !sc.grouped() && i == sc.focus && sc.phase != Phase::Open;
-            let scale = r[2] / sc.w; let radius = (24.0 * sc.dpi * (sc.tiles[i].x[2] / 0.46).sqrt()) * r[2] / sc.home(i)[2].max(1.0) * if lead { e } else { 1.0 };
+            let scale = r[2] / sc.w; let radius = (24.0 * sc.dpi * (sc.tiles[i].x[2] / 0.46).sqrt()) * r[2] / sc.home(i)[2].max(1.0) * if lead { e } else { 1.0 } * (1.0 - depth);
             let clip = Some((r, radius)); let sel = i == sc.sel;
             // the real desktop is still opaque: nothing under it can be seen
             if lead && sa >= 1.0 { self.shadow(r, radius, 70.0 * sc.dpi * scale.sqrt(), 0.55 * a * e, None); if let Some(t) = &sc.snap { self.put(Some(t), Quad { rect: r, radius, alpha: a, ..full }); continue; } }
-            self.shadow(r, radius, 70.0 * sc.dpi * scale.sqrt(), 0.55 * a * if lead { e } else { 1.0 }, None);
-            self.put(blurred.as_ref(), Quad { rect: r, radius, tint: [veil[0], veil[1], veil[2], if sel { 0.12 } else { 0.28 }], alpha: a, ..full });
+            if r[2] < sc.w * 0.99 { self.shadow(r, radius, 70.0 * sc.dpi * scale.sqrt(), 0.55 * a * if lead { e } else { 1.0 }, None); }
+            self.put(blurred.as_ref(), Quad { rect: r, radius, tint: [veil[0], veil[1], veil[2], if sel { mix(0.12, 0.42, depth) } else { 0.28 }], alpha: a, ..full });
             // the number, behind the windows
-            if let Some((t, w, h)) = self.label(&(i + 1).to_string(), 220.0, 700) { let hh = r[3] * 0.62; let ww = hh * w / h; self.put(Some(&t), Quad { rect: [r[0] + (r[2] - ww) / 2.0, r[1] + (r[3] - hh) / 2.0, ww, hh], tint: [ink[0], ink[1], ink[2], 1.0], alpha: a * 0.22, kind: 1.0, ..full }); }
-            let list: Vec<usize> = sc.on(i).filter(|&w| sc.drag != Some(w)).collect();
+            if let Some((t, w, h)) = self.label(&(i + 1).to_string(), 220.0, 700) { let hh = r[3] * 0.62; let ww = hh * w / h; self.put(Some(&t), Quad { rect: [r[0] + (r[2] - ww) / 2.0, r[1] + (r[3] - hh) / 2.0, ww, hh], tint: [ink[0], ink[1], ink[2], 1.0], alpha: a * 0.22 * (1.0 - 0.7 * depth), kind: 1.0, ..full }); }
+            let list: Vec<usize> = sc.on(i).filter(|&w| sc.drag != Some(w) && (sc.lifted(w) <= 0.0 || sc.wins[w].desk.is_none() && !sel)).collect();
             for &w in list.iter().rev().filter(|&&w| !sc.wins[w].small) {
                 let wr = sc.window(w, i, r); let dim = if sc.matches(w) { 1.0 } else { 0.22 };
                 self.window(sc, w, wr, scale, a * dim, clip);
@@ -477,20 +744,22 @@ impl Painter {
                 self.fill(bar, bar[3] / 2.0, if light { [1.0; 3] } else { [0.07, 0.07, 0.09] }, 0.72 * a * detail, clip);
                 for &w in &small { let q = sc.window(w, i, r); self.icon(&sc.wins[w].icon, q, a * detail * if sc.matches(w) { 1.0 } else { 0.25 }, clip); if sc.foc == Some(w) && sel || sc.hover_win == Some(w) { self.ring(grow(q, p * 0.6), q[2] * 0.3, 2.0 * sc.dpi, accent, a * detail, clip); } }
             }
+            for (w, p, th) in sc.lifted_poses(i, r) { self.card(sc, w, &p, th, a); }
             if drop == Some(i) { self.fill(r, radius, accent, 0.18 * a, None); } else if sc.drag.is_none() && sc.hover_tile == Some(i) && !sel { self.fill(r, radius, [1.0; 3], 0.07 * a, None); }
             // the real desktop dissolves into its tile, and out of it
             for (t, al) in sc.old.iter().filter(|o| o.0 == i).map(|o| (&o.1, o.2 * e)).chain(sc.snap.iter().filter(|_| lead).map(|t| (t, sa))) { self.put(Some(t), Quad { rect: r, radius, alpha: a * al, ..full }); }
             let (c, bw, al) = if drop == Some(i) || sel { (accent, 2.5 * sc.dpi, 1.0) } else { (ink, 1.0, if light { 0.16 } else { 0.2 }) };
-            self.ring(r, radius, bw, c, a * al * if lead { detail } else { 1.0 }, None);
+            self.ring(r, radius, bw, c, a * al * if lead { detail } else { 1.0 } * (1.0 - depth), None);
             // its name, with a dot for the workspace you came from
             let name = if sc.names[i].is_empty() { format!("Workspace {}", i + 1) } else { format!("{}  {}", i + 1, sc.names[i]) };
             let y = r[1] + r[3] + 17.0 * sc.dpi;
-            let w = self.write(&name, r[0] + r[2] / 2.0, y, 13.5 * sc.dpi, 600, ink, a * detail * if sel { 1.0 } else { 0.75 });
-            if i == sc.cur { let d = 7.0 * sc.dpi; self.fill([r[0] + (r[2] - w) / 2.0 - d * 1.9, y - d / 2.0, d, d], d / 2.0, accent, a * detail, None); }
+            let w = self.write(&name, r[0] + r[2] / 2.0, y, 13.5 * sc.dpi, 600, ink, a * detail * if sel { 1.0 } else { 0.75 } * (1.0 - depth));
+            if i == sc.cur { let d = 7.0 * sc.dpi; self.fill([r[0] + (r[2] - w) / 2.0 - d * 1.9, y - d / 2.0, d, d], d / 2.0, accent, a * detail * (1.0 - depth), None); }
         }
+        if depth > 0.0 { self.caption(sc, depth * detail * group, ink); }
 
         // title of the window under the pointer or chosen by keyboard
-        if let Some(i) = sc.hover_win.or(sc.foc).filter(|_| sc.drag.is_none()) {
+        if let Some(i) = sc.hover_win.or(sc.foc).filter(|_| sc.drag.is_none() && !sc.inside && depth < 0.5) {
             let t = sc.wins[i].desk.filter(|_| sc.hover_win.is_none()).or(sc.hover_tile).unwrap_or(sc.sel); let q = sc.window(i, t, rects[t].0);
             let name: String = if sc.wins[i].title.chars().count() > 48 { sc.wins[i].title.chars().take(47).chain(['\u{2026}']).collect() } else { sc.wins[i].title.clone() };
             if let Some((_, w, _)) = self.label(&name, 12.5 * sc.dpi, 500) {
@@ -501,10 +770,10 @@ impl Painter {
             }
         }
         // what was typed, or the hint that typing works
-        let (text, strong) = if sc.query.is_empty() { ("Type to find a window".to_string(), false) } else { (sc.query.clone(), true) };
+        let (text, strong) = if sc.query.is_empty() { ("Type to find a window, scroll to zoom in".to_string(), false) } else { (sc.query.clone(), true) };
         let px = 15.0 * sc.dpi;
         if let Some((_, w, _)) = self.label(&text, px, 500) {
-            let (pw, ph) = ((w + 36.0 * sc.dpi).max(220.0 * sc.dpi), 38.0 * sc.dpi); let (x, y) = ((sc.w - pw) / 2.0, sc.h * 0.085 - ph / 2.0); let a = detail * group;
+            let (pw, ph) = ((w + 36.0 * sc.dpi).max(220.0 * sc.dpi), 38.0 * sc.dpi); let (x, y) = ((sc.w - pw) / 2.0, sc.h * 0.085 - ph / 2.0); let a = detail * group * if strong { 1.0 } else { 1.0 - depth }; // in the ring it would cover windows
             self.fill([x, y, pw, ph], ph / 2.0, if light { [1.0; 3] } else { [0.08, 0.08, 0.1] }, if strong { 0.92 } else { 0.4 } * a, None);
             let none = strong && !(0..sc.wins.len()).any(|i| sc.matches(i));
             if strong { self.ring([x, y, pw, ph], ph / 2.0, 2.0 * sc.dpi, if none { [0.9, 0.3, 0.3] } else { accent }, a, None); }
@@ -527,9 +796,10 @@ pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, fram
     let d: D = serde_json::from_str(&std::fs::read_to_string(dir.join("overview.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let desktop = b.picture(&load("1.bgra")?)?; p.backdrop(&b.picture(&load("0.bgra")?)?)?;
     for x in &d.windows { if !p.icons.contains_key(&x.icon) { let t = p.upload(d.icon_size, d.icon_size, &load(&x.icon)?)?; p.icons.insert(x.icon.clone(), Some(t)); } }
-    let wins = |p: &Painter| -> Res<Vec<Win>> { d.windows.iter().map(|x| Ok(Win { hwnd: 0, desk: Some(x.desk), at: x.at, small: x.small, title: x.title.clone(), exe: x.exe.clone(), icon: x.icon.clone(), pic: if x.small { None } else { Some(p.upload(x.size.0, x.size.1, &load(&x.pic)?)?) }, shown: 1.0, from: None })).collect() };
+    let wins = |p: &Painter| -> Res<Vec<Win>> { d.windows.iter().map(|x| Ok(Win::new(0, Some(x.desk), x.at, x.small, x.title.clone(), x.exe.clone(), x.icon.clone(), if x.size.0 == 0 { None } else { Some(p.upload(x.size.0, x.size.1, &load(&x.pic)?)?) }))).collect() };
     let scene = |p: &Painter, layout: &str, kind: &str| -> Res<Scene> { let mut s = Scene::new(w as f32, h as f32, w as f32 / 1920.0, layout, kind, AnimCfg { curve: "linear".into(), ..Default::default() }, d.names.clone(), 0); s.wins = wins(p)?; s.snap = Some(desktop.clone()); Ok(s) };
     let save = |n: &str, px: &[u32]| std::fs::write(out.join(format!("{n}.bgra")), px.iter().flat_map(|p| (p | 0xFF00_0000).to_le_bytes()).collect::<Vec<_>>()).map_err(|e| e.to_string());
+    let cost = |p: &mut Painter, n: &str, s: &Scene| -> Res<()> { b.read()?; let t = std::time::Instant::now(); for _ in 0..60 { p.draw(&b.view, s); } b.read()?; println!("{n:<14}{:.2} ms per frame", t.elapsed().as_secs_f32() * 1000.0 / 60.0); Ok(()) };
     for kind in ["zoom", "cascade", "float", "fade"] {
         let mut s = scene(&p, "orbit", kind)?; let mut film = vec![];
         for f in 0..frames { s.time(f as f32 / (frames - 1).max(1) as f32); p.draw(&b.view, &s); film.extend(b.read()?); }
@@ -539,7 +809,21 @@ pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, fram
         let mut s = scene(&p, if n == "grid" || n == "drag" { "grid" } else { "orbit" }, "zoom")?; s.phase = Phase::Open; s.time(1.0); p.look.light = n == "drag";
         if n == "search" { for c in "mail".chars() { s.text(c); } while s.advance(0.01) {} }
         if n == "drag" { let r = s.home(0); let from = [r[0] + r[2] * 0.3, r[1] + r[3] * 0.4]; s.down(from); let q = s.home(2); s.mouse([q[0] + q[2] * 0.6, q[1] + q[3] * 0.6]); }
-        p.draw(&b.view, &s); save(&format!("still-{n}"), &b.read()?)?;
+        p.draw(&b.view, &s); save(&format!("still-{n}"), &b.read()?)?; cost(&mut p, n, &s)?;
+    }
+    // into the first workspace, once around, and back out
+    p.look.light = false; let mut s = scene(&p, "orbit", "zoom")?; s.phase = Phase::Open; s.time(1.0); let mut film = vec![];
+    for f in 0..frames {
+        let t = f as f32 / frames as f32; let was = (f as f32 - 1.0) / frames as f32; let now = |x: f32| was < x && t >= x;
+        if now(0.03) { s.dive(None); } if now(0.24) || now(0.36) || now(0.48) { s.turn(1); } if now(0.60) { s.zoom(240); } if now(0.76) { s.near.to = 0.0; } if now(0.88) { s.rise(); }
+        for _ in 0..4 { s.advance(5.0 / frames as f32 / 4.0); }
+        p.draw(&b.view, &s); film.extend(b.read()?);
+    }
+    if frames > 0 { save("ov-ring", &film)?; }
+    s.dive(None); for _ in 0..400 { s.advance(0.01); }
+    for (n, near, turn) in [("ring", NEAR, 0), ("ring-turning", NEAR, 0), ("ring-far", 0.0, 2), ("ring-near", 1.0, 0)] {
+        s.near.to = near; s.turns[0] = Glide::at(turn as f32); for _ in 0..200 { s.advance(0.01); } if n == "ring-turning" { s.turn(1); for _ in 0..9 { s.advance(0.01); } }
+        p.draw(&b.view, &s); save(&format!("still-{n}"), &b.read()?)?; cost(&mut p, n, &s)?;
     }
     Ok(())
 }
@@ -549,7 +833,7 @@ mod tests {
     use super::*;
     fn scene(layout: &str, n: usize) -> Scene {
         let mut s = Scene::new(1920.0, 1080.0, 1.0, layout, "zoom", AnimCfg::default(), vec![String::new(); n], 0);
-        for d in 0..n { s.wins.push(Win { hwnd: d as isize + 1, desk: Some(d), at: [0.25, 0.25, 0.5, 0.5], small: false, title: format!("Window {d}"), exe: if d == 2 { "slack.exe".into() } else { "code.exe".into() }, icon: String::new(), pic: None, shown: 0.0, from: None }); }
+        for d in 0..n { s.wins.push(Win::new(d as isize + 1, Some(d), [0.25, 0.25, 0.5, 0.5], false, format!("Window {d}"), if d == 2 { "slack.exe".into() } else { "code.exe".into() }, String::new(), None)); }
         s.phase = Phase::Open; s.time(1.0); s
     }
     fn centre(s: &Scene, i: usize) -> [f32; 2] { let r = s.home(i); [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0] }
@@ -590,6 +874,41 @@ mod tests {
         assert_eq!(s.key(0x1B, false), Act::None); assert_eq!(s.key(0x1B, false), Act::Cancel);
         let mut g = scene("grid", 4); assert_eq!(g.key(0x28, false), Act::Navigated); assert_eq!(g.sel, 2); assert_eq!(g.key(0x28, false), Act::None);
         assert_eq!(g.scroll(-60), Act::None); assert_eq!(g.scroll(-60), Act::Navigated);
+    }
+    #[test] fn once_more_goes_into_the_workspace_and_then_from_window_to_window() {
+        let mut s = scene("orbit", 3); for k in 0..5 { s.wins.push(Win::new(100 + k, Some(0), [0.1, 0.1, 0.4, 0.5], false, format!("Extra {k}"), "x.exe".into(), String::new(), None)); }
+        let settle = |s: &mut Scene| { let mut n = 0; while s.advance(0.01) { n += 1; assert!(n < 400); } };
+        assert_eq!(s.again(), Act::Dived); assert!(s.inside); settle(&mut s);
+        assert!((s.rects()[0].0[2] - 1920.0).abs() < 1.0, "the workspace fills the view"); assert_eq!(s.front(), Some(0));
+        // the front window is where a click in the middle lands, and is the largest
+        assert_eq!(s.ring_at([960.0, 500.0]), Some(0));
+        let p = s.lifted_poses(0, s.rects()[0].0); assert_eq!(p.len(), 6); assert_eq!(p[5].0, 0); assert_eq!(p[5].1.z, 0.0);
+        assert_eq!(s.again(), Act::Navigated); settle(&mut s); assert_eq!(s.front(), Some(3));
+        for _ in 0..5 { s.again(); } settle(&mut s); assert_eq!(s.front(), Some(0), "all the way round");
+        s.key(0x25, false); settle(&mut s); assert_eq!(s.front(), Some(7), "and backwards");
+        s.key(0x28, false); settle(&mut s); assert_eq!((s.sel, s.front(), s.inside), (1, Some(1), true));
+        assert_eq!(s.key(0x0D, false), Act::Pick(1, Some(1)));
+        assert_eq!(s.key(0x1B, false), Act::Dived); assert!(!s.inside); settle(&mut s); assert_eq!(s.wins[1].ring.x, 0.0); assert_eq!(s.cam.x, [0.5, 0.5, 1.0]);
+        assert_eq!(s.key(0x1B, false), Act::Cancel);
+    }
+    #[test] fn the_wheel_zooms_in_and_out() {
+        let mut s = scene("orbit", 3); assert_eq!(s.zoom(-120), Act::None); assert!(!s.inside);
+        s.mouse(centre(&s, 1)); assert_eq!(s.zoom(120), Act::Dived); assert_eq!((s.sel, s.inside), (0, true), "a pointer that only rests there does not count"); s.key(0x1B, false); while s.advance(0.01) {}
+        s.mouse([5.0, 5.0]); s.mouse(centre(&s, 1)); assert_eq!(s.zoom(120), Act::Dived); assert_eq!((s.sel, s.inside), (1, true));
+        assert_eq!(s.zoom(120), Act::None); assert_eq!(s.zoom(120), Act::None); assert_eq!(s.zoom(120), Act::Pick(1, Some(1)));
+        for _ in 0..3 { s.zoom(-120); } assert!(s.inside); assert_eq!(s.zoom(-120), Act::Dived); assert!(!s.inside);
+    }
+    #[test] fn the_ring_is_closed_and_keeps_its_order() {
+        for n in [4usize, 5, 8, 20, 60] { let mut last = -4.0; for k in 0..=200 { let d = -(n as f32) / 2.0 + 0.001 + k as f32 / 200.0 * (n as f32 - 0.002); let a = angle(d, n); assert!(a >= last && a.abs() <= 3.1416, "{n} {d} {a} {last}"); last = a; }
+            assert!(angle(1.0, n) > 0.7, "{n}: neighbours too close"); assert!((angle(n as f32 / 2.0 - 0.001, n) + angle(n as f32 / 2.0 + 0.001, n)).abs() < 0.02); }
+    }
+    #[test] fn leaving_the_ring_ends_on_the_desktop() {
+        let mut s = scene("grid", 4); s.kind = "fade".into(); s.dive(None); while s.advance(0.01) {} s.close(0); assert_eq!(s.group(), 1.0);
+        s.time(1.0); let r = s.rects()[0].0; assert!(r.iter().zip([0.0, 0.0, 1920.0, 1080.0]).all(|(a, b)| (a - b).abs() < 0.1)); let p = s.lifted_poses(0, r); assert!(p.is_empty(), "its window is back in its place");
+    }
+    #[test] fn a_flat_window_projects_onto_itself() {
+        let mut s = scene("orbit", 2); s.lean = [Glide::at(0.7), Glide::at(-0.4)]; let c = s.corners(&Pose::flat([100.0, 200.0, 300.0, 400.0]));
+        for (a, b) in c.iter().zip([[100.0, 200.0], [400.0, 200.0], [400.0, 600.0], [100.0, 600.0]]) { assert!((a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01, "{c:?}"); }
     }
     #[test] fn springs_arrive_and_can_be_redirected() {
         let mut s = Spring::at([0.0; 3]); s.to = [1.0; 3]; for _ in 0..8 { s.step(0.01); } let before = s; s.to = [0.0; 3]; s.step(0.0001); assert!((s.x[0] - before.x[0]).abs() < 0.01);

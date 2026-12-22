@@ -7,14 +7,16 @@
 - Updating changes nothing by itself: you stay on Windows style until you choose.
 
 **Overview**
-- Every workspace with its real windows, live. Click to go there, drag a window to another workspace, or type to find one. Arrow keys, wheel, Tab, 1–9, Enter and Esc work too.
+- Every workspace with its real windows, live. Click to go there, drag a window to another workspace, or type to find one. Arrow keys, Tab, 1–9, Enter and Esc work too.
+- Win+Tab again flies into the selected workspace: its windows, minimized ones too, form a ring in space with reflections on the floor. Win+Tab or the arrow keys turn it from window to window, Up and Down go to another workspace, and you can grab it with the mouse and spin it.
+- The mouse wheel zooms: from the workspaces into the one under the pointer, closer, into the window in front, and back out.
 - Layouts Orbit (current workspace large in the middle) and Grid. Opens with Zoom, Cascade, Float or Fade, with its own speed and curve, in light or dark and your accent colour.
 - Inspired by the overview of the [iNiR](https://github.com/snowarch/iNiR) shell. All code and drawing here is our own.
 - On a weak GPU it shows fewer live pictures and drops its shadows, but it can still lose frames there. Turning off "Live windows" helps.
 
 **Good to know**
 - Clicking an app of another workspace on the taskbar goes there at once, without a transition: Windows has already switched when Hyprdows hears of it.
-- The overview is on the main monitor only. The three-finger swipe still opens Windows' Task View. Minimized windows are icons, because Windows has no picture of them.
+- The overview is on the main monitor only. The three-finger swipe still opens Windows' Task View. Minimized windows are icons, or their last picture in the ring, because Windows has no live picture of them.
 - With a different wallpaper on each desktop, the overview and the two glides show the one of the current desktop for all of them.
 
 **Transitions**

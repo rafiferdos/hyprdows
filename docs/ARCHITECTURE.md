@@ -63,7 +63,10 @@ Checks:
 - Windows are captured with Windows.Graphics.Capture, one session each (`live.rs`). That also works for windows on other desktops and Store apps; a minimized window gives no picture. DWM thumbnails were not used: no rounded corners, and nothing can be drawn over them.
 - Starting a session takes about 7 ms, and capturing during an animation costs refreshes. So sessions start on their own thread after the overview has opened; it opens with the last picture of each window (kept at half size). `Prime` collects the first ones after the engine starts.
 - Opening and closing begin and end pixel-identical to the real desktop, as with the transitions. On the way out the desktop is switched under the overlay first, and the tile dissolves into a picture of the finished desktop.
-- `--bench-overview N [animation] [layout]` measures it on screen.
+- The ring inside a workspace: every window is a rectangle in space (`Pose`), and its place in the workspace is just another pose, flat on the screen. `Pose::mix` between the two is the whole flight, so it can turn around at any moment. Everything that moves is a critically damped spring.
+- `Painter` collects all rectangles of a frame first. The opaque ones go into a depth buffer without colour, then everything is drawn back to front with the depth test, so nothing hidden is shaded (5.7 to 3.4 ms per frame on an integrated GPU). It draws straight into the swap chain, not through `frame`.
+- Live pictures pause while the ring turns.
+- `--bench-overview N [animation|ring] [layout]` measures it on screen.
 
 ## Hyprland style
 

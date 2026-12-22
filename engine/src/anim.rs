@@ -280,11 +280,20 @@ impl Animator {
         Ok(t)
     }
 
+    /// What is put on screen next. Drawing into it directly saves a copy, but `frame` does not know the picture then.
+    pub fn screen(&self) -> std::result::Result<ID3D11RenderTargetView, String> {
+        let bb: ID3D11Texture2D = unsafe { self.swap.GetBuffer(0) }.map_err(|e| e.to_string())?; let mut v = None;
+        unsafe { self.dev.CreateRenderTargetView(&bb, None, Some(&mut v)).map_err(|e| e.to_string())?; } v.ok_or_else(|| "no target view".into())
+    }
+
     /// Put `frame` on screen.
     pub fn present(&self) -> std::result::Result<(), String> {
+        unsafe { let bb: ID3D11Texture2D = self.swap.GetBuffer(0).map_err(|e| e.to_string())?; self.ctx.CopyResource(&bb, &self.frame.tex); }
+        self.show()
+    }
+    pub fn show(&self) -> std::result::Result<(), String> {
         unsafe {
             let bb: ID3D11Texture2D = self.swap.GetBuffer(0).map_err(|e| e.to_string())?;
-            self.ctx.CopyResource(&bb, &self.frame.tex);
             if let Some(n) = self.mark { let px = [MARK | (n & 255) << 8; 64]; self.ctx.UpdateSubresource(&bb, 0, Some(&D3D11_BOX { left: 0, top: 0, front: 0, right: 8, bottom: 8, back: 1 }), px.as_ptr() as *const _, 32, 0); }
             self.swap.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| e.to_string())
         }

@@ -152,7 +152,7 @@ fn post(msg: u32) {
 unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && wp.0 as u32 == WM_MOUSEWHEEL {
         if !(async_down(0x5B) || async_down(0x5C)) { post(WM_WHEEL_OFF); } // missed the key-up
-        else if active() && !(async_down(0x10) || async_down(0x11) || async_down(0x12)) {
+        else if active() && !crate::overview::is_open() && !(async_down(0x10) || async_down(0x11) || async_down(0x12)) {
             let m = &*(lp.0 as *const MSLLHOOKSTRUCT);
             let delta = (m.mouseData >> 16) as u16 as i16 as i32;
             let travel = WHEEL_TRAVEL.load(Ordering::Relaxed) + delta; // touchpads send many small steps

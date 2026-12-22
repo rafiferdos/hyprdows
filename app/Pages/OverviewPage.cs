@@ -23,7 +23,7 @@ public sealed class OverviewPage : Page
 
     public OverviewPage()
     {
-        Content = Ui.Page("Overview", "Every workspace and window at a glance: click one to go there, or drag a window to another workspace.", b =>
+        Content = Ui.Page("Overview", "Win+Tab shows every workspace. Press it again, or scroll, and you fly into one: its windows form a ring you can spin.", b =>
         {
             var off = new InfoBar { IsClosable = false, IsOpen = !WorkspaceStyles.Hyprland, Severity = InfoBarSeverity.Informational, Title = "Win+Tab still opens Windows' Task View", Message = "The overview belongs to Hyprland style.", ActionButton = new Button { Content = "Turn on Hyprland style" } };
             ((Button)off.ActionButton).Click += (_, _) => { WorkspaceStyles.Set("hyprland"); off.IsOpen = false; };
@@ -51,6 +51,11 @@ public sealed class OverviewPage : Page
             };
             b.Children.Add(openings);
 
+            b.Children.Add(Ui.Section("Inside a workspace"));
+            var ring = new Clip(400); ring.Loaded += (_, _) => ring.Play("ov-ring", t => t, 1, 6000, true);
+            b.Children.Add(new Wrap(new Viewbox { MaxWidth = 400, Child = ring }, new TextBlock { Width = 320, TextWrapping = TextWrapping.Wrap, Style = Ui.Themed("SecondaryText"),
+                Text = "All windows of the workspace, minimized ones too, stand in a ring with the last used one in front. Win+Tab or the arrow keys bring the next one forward, or grab the ring with the mouse and give it a push. Scroll in to get closer and then into the window; scroll out to see the whole ring and then the workspaces again." }) { Gap = 24 });
+
             b.Children.Add(Ui.Section("Settings"));
             _curve = Ui.Combo([.. Presets.Curves.Select(c => c.Name)], Array.FindIndex(Presets.Curves, c => c.Id == O.Curve), i => { if (_setting) return; O.Curve = Presets.Curves[i].Id; AppState.Save(); });
             b.Children.Add(new Columns(
@@ -60,12 +65,15 @@ public sealed class OverviewPage : Page
 
             b.Children.Add(Ui.Section("Keys while it is open"));
             b.Children.Add(new Columns(
-                Key("Left+Right", "Previous or next workspace", "The mouse wheel does the same. In the grid, Up and Down work too."),
+                Key("Win+Tab", "Go into the workspace", "Once more: the next window."),
+                Ui.Card("\uE962", "Zoom with the mouse wheel", "From the workspaces into the one under the pointer, closer, into the window in front, and back out."),
+                Key("Left+Right", "Previous or next", "A workspace in the overview, a window in the ring."),
+                Key("Up+Down", "Another workspace", "In the ring and in the grid."),
                 Key("1", "Go to workspace 1", "Up to 9. Win+1 works as well."),
-                Key("Enter", "Go to the selected workspace", "Or to the marked window."),
-                Key("Tab", "Mark the next window", "On the selected workspace."),
+                Key("Enter", "Go there", "To the selected workspace, or the window that is marked or in front."),
+                Key("Tab", "Next window", "Marks it on the selected workspace, or turns the ring."),
                 Key("A", "Just type", "Finds a window by its title or program and marks it."),
-                Key("Esc", "Close", "First clears what you typed.")));
+                Key("Esc", "One step back", "Out of the ring, then out of the overview. First it clears what you typed.")));
         });
     }
 
