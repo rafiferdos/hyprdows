@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1
 - Picking Light or Dark in the app (different from Windows) no longer leaves white text on white: desktop cards, hints, the curve editor and dialogs now follow the chosen theme.
 
 ## 2.1.0
