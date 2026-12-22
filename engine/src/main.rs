@@ -2,6 +2,7 @@
 mod anim;
 mod audio;
 mod config;
+mod conflicts;
 mod input;
 mod ipc;
 mod vd;

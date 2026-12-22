@@ -34,7 +34,7 @@ public sealed class AnimationPage : Page
     public AnimationPage()
     {
         var a = AppState.Cfg.Animation;
-        Content = Ui.Page("Animation", "Hyprland-style: moving 1 → 3 slides through 2 in one continuous motion, fastest at the middle, along the curve you draw.", b =>
+        Content = Ui.Page("Animation", "Animation", "Hyprland-style: moving 1 → 3 slides through 2 in one continuous motion, fastest at the middle, along the curve you draw.", b =>
         {
             b.Children.Add(Ui.Card("", "Mode", "Hyprdows draws its own GPU slide. Windows native uses the built-in animation (steps through each desktop).",
                 Ui.Combo(["Hyprdows (GPU slide-through)", "Windows native", "Off (instant)"], a.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { a.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 270)));

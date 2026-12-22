@@ -56,6 +56,8 @@ pub struct Config {
     pub create_on_demand: bool,
     pub skip_anim_fullscreen: bool,
     pub autostart: bool,
+    /// the first-run setup check has been completed
+    pub onboarded: bool,
     pub animation: AnimCfg,
     pub sound: SoundCfg,
     pub shortcuts: Vec<Shortcut>,
@@ -88,7 +90,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             engine_enabled: true, desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
-            create_on_demand: true, skip_anim_fullscreen: true, autostart: true,
+            create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false,
             animation: AnimCfg::default(), sound: SoundCfg::default(),
             shortcuts: default_shortcuts(9), launch: HashMap::new(),
         }

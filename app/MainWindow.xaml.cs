@@ -21,7 +21,15 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => AppState.FlushNow();
         ApplyTheme();
         Host.ContentTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 28 } };
-        Show(new OverviewPage());
+        foreach (var (tab, _, _, _) in Ui.Tabs)
+        {
+            if (tab == "Setup") continue; // first run and General only
+            var item = new NavigationViewItem { Tag = tab, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ui.Tile(tab, 28), new TextBlock { Text = tab, VerticalAlignment = VerticalAlignment.Center } } } };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, tab);
+            (tab == "General" ? Nav.FooterMenuItems : Nav.MenuItems).Add(item);
+        }
+        if (AppState.Cfg.Onboarded) Nav.SelectedItem = Nav.MenuItems[0];
+        else Show(new SetupPage());
     }
 
     public void ApplyTheme()
@@ -29,8 +37,6 @@ public sealed partial class MainWindow : Window
         if (Content is FrameworkElement fe)
             fe.RequestedTheme = AppState.Cfg.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
     }
-
-    void OnPaneToggle(TitleBar sender, object args) => Nav.IsPaneOpen = !Nav.IsPaneOpen;
 
     Type? _cur;
     public void Show(Page p) { _cur = p.GetType(); Host.Content = p; }

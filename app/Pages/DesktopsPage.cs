@@ -7,7 +7,7 @@ public sealed class DesktopsPage : Page
     public DesktopsPage()
     {
         var c = AppState.Cfg;
-        Content = Ui.Page("Desktops", "How many desktops get hotkeys, what they're called, and what opens on an empty one.", b =>
+        Content = Ui.Page("Desktops", "Desktops", "How many desktops get hotkeys, what they're called, and what opens on an empty one.", b =>
         {
             var nb = new NumberBox { Value = c.Desktops, Minimum = 1, Maximum = 9, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 130 };
             nb.ValueChanged += (_, e) => { if (double.IsNaN(e.NewValue)) return; c.Desktops = (int)e.NewValue; Config.FillShortcuts(c.Shortcuts, c.Desktops); AppState.Save(); App.Main!.Show(new DesktopsPage()); };

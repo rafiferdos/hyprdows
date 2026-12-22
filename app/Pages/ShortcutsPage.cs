@@ -43,11 +43,11 @@ public sealed class ShortcutsPage : Page
 
     async Task Capture(Shortcut s, Button btn)
     {
-        string? key = null; var mods = s.Keys.Split('+').Select(x => x.Trim()).ToList(); mods.RemoveAt(mods.Count - 1);
-        key = s.Keys.Split('+').Last();
+        var mods = s.Keys.Split('+').Select(x => x.Trim()).ToList(); mods.RemoveAt(mods.Count - 1);
+        string? key = s.Keys.Length == 0 ? null : s.Keys.Split('+').Last();
         ToggleButton T(string n) => new ToggleButton { Content = n, IsChecked = mods.Contains(n, StringComparer.OrdinalIgnoreCase), MinWidth = 72 };
         var tw = T("Win"); var ts = T("Shift"); var tc = T("Ctrl"); var ta = T("Alt");
-        var keyText = new TextBlock { Text = key, FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+        var keyText = new TextBlock { Text = key ?? "Press a key", FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
         var warn = new TextBlock { Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"], TextWrapping = TextWrapping.Wrap };
         string Build() => string.Join("+", new[] { tw.IsChecked == true ? "Win" : null, tc.IsChecked == true ? "Ctrl" : null, ta.IsChecked == true ? "Alt" : null, ts.IsChecked == true ? "Shift" : null, key }.Where(x => x != null));
         void Update() { warn.Text = Warn(s, Build()) ?? ""; }
@@ -57,18 +57,20 @@ public sealed class ShortcutsPage : Page
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Children = { tw, ts, tc, ta } },
             new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"], Child = keyText },
             warn } };
-        var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
+        var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", SecondaryButtonText = "Turn off", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = key != null, DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
         dlg.PreviewKeyDown += (_, e) =>
         {
             var n = KeyName(e.Key); if (n == null) return;
-            key = n; keyText.Text = n; Update(); e.Handled = true;
+            key = n; keyText.Text = n; dlg.IsPrimaryButtonEnabled = true; Update(); e.Handled = true;
         };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary) { s.Keys = Build(); btn.Content = s.Keys; AppState.Save(); }
+        var result = await dlg.ShowAsync();
+        if (result == ContentDialogResult.None) return;
+        s.Keys = result == ContentDialogResult.Primary ? Build() : ""; btn.Content = s.Keys.Length == 0 ? "Off" : s.Keys; AppState.Save();
     }
 
     public ShortcutsPage()
     {
-        Content = Ui.Page("Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
+        Content = Ui.Page("Shortcuts", "Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
         {
             b.Children.Add(Ui.Card("", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P and Win+Shift+←/→.", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "")));
             static string GroupOf(Shortcut s) => s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
@@ -79,7 +81,7 @@ public sealed class ShortcutsPage : Page
                 b.Children.Add(Ui.Section(group));
                 foreach (var s in items)
                 {
-                    var btn = new Button { Content = s.Keys, MinWidth = 170 };
+                    var btn = new Button { Content = s.Keys.Length == 0 ? "Off" : s.Keys, MinWidth = 170 };
                     var sc = s; btn.Click += async (_, _) => await Capture(sc, btn);
                     b.Children.Add(Ui.Card("", Friendly(s.Action), "", btn));
                 }

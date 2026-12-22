@@ -6,7 +6,7 @@ public sealed class BehaviorPage : Page
     public BehaviorPage()
     {
         var c = AppState.Cfg;
-        Content = Ui.Page("Behavior", "How Hyprdows acts when you switch and move things.", b =>
+        Content = Ui.Page("Behavior", "Behavior", "How Hyprdows acts when you switch and move things.", b =>
         {
             b.Children.Add(Ui.Card("", "Back-and-forth", "Pressing the number of the desktop you're already on returns to the previous one (like i3).", Ui.Toggle(c.BackAndForth, v => { c.BackAndForth = v; AppState.Save(); })));
             b.Children.Add(Ui.Card("", "Smart focus", "After switching, focus a window on the new desktop so you can type immediately.", Ui.Toggle(c.SmartFocus, v => { c.SmartFocus = v; AppState.Save(); })));

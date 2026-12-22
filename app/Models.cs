@@ -34,6 +34,7 @@ public class Config
     public bool CreateOnDemand { get; set; } = true;
     public bool SkipAnimFullscreen { get; set; } = true;
     public bool Autostart { get; set; } = true;
+    public bool Onboarded { get; set; }
     public AnimCfg Animation { get; set; } = new();
     public SoundCfg Sound { get; set; } = new();
     public List<Shortcut> Shortcuts { get; set; } = DefaultShortcuts(9);
@@ -119,5 +120,5 @@ public static class AppState
         }
         catch { }
     }
-    public static void Reset() { Cfg = new Config { Theme = Cfg.Theme }; Save(); }
+    public static void Reset() { Cfg = new Config { Theme = Cfg.Theme, Onboarded = true }; Save(); }
 }

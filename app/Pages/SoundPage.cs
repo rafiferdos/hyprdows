@@ -16,7 +16,7 @@ public sealed class SoundPage : Page
     public SoundPage()
     {
         var c = AppState.Cfg; var s = c.Sound;
-        Content = Ui.Page("Sound", "Short, soft, direction-aware sounds: one tick per desktop you fly past, then a landing. Pitch rises moving right and falls moving left.", b =>
+        Content = Ui.Page("Sound", "Sound", "Short, soft, direction-aware sounds: one tick per desktop you fly past, then a landing. Pitch rises moving right and falls moving left.", b =>
         {
             b.Children.Add(Ui.Section("Sound pack"));
             var radios = new List<RadioButton>();

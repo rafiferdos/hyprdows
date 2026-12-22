@@ -7,8 +7,9 @@ public sealed class GeneralPage : Page
     public GeneralPage()
     {
         var c = AppState.Cfg;
-        Content = Ui.Page("General", "Startup, appearance and about.", b =>
+        Content = Ui.Page("General", "General", "Startup, appearance and about.", b =>
         {
+            b.Children.Add(Ui.Card("", "Setup check", "Find shortcuts that already mean something on this PC.", Ui.Btn("Run", () => App.Main!.Show(new SetupPage()), "")));
             b.Children.Add(Ui.Card("", "Start with Windows", "Runs the engine in the background at sign-in.", Ui.Toggle(c.Autostart, v => { c.Autostart = v; AppState.Save(); })));
             b.Children.Add(Ui.Card("", "Theme", "Follow Windows or force light / dark.", Ui.Combo(["Use system setting", "Light", "Dark"], c.Theme switch { "light" => 1, "dark" => 2, _ => 0 }, i =>
             {
@@ -28,7 +29,7 @@ public sealed class GeneralPage : Page
                 Ui.Btn("Open log", () => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(AppState.Dir, "engine.log")) { UseShellExecute = true }); } catch { } }, "") } }));
             b.Children.Add(Ui.Section("About"));
             var st = AppState.Status;
-            b.Children.Add(Ui.Card("", "Hyprdows 2.0.2", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
+            b.Children.Add(Ui.Card("", $"Hyprdows {System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)}", "Hyprland-style animated virtual desktops for Windows 11. Rust engine + WinUI 3 app." + (st != null ? $"  Engine {st.Version}, animator {(st.Animator ? "on" : "off")}, audio {(st.Audio ? "on" : "off")}." : "  Engine not connected."),
                 new HyperlinkButton { Content = "GitHub", NavigateUri = new Uri("https://github.com/rafiferdos/hyprdows") }));
         });
     }

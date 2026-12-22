@@ -87,6 +87,21 @@ public sealed class EngineClient
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
 
+    /// One request, one reply line, on its own short-lived connection (the long-lived pipe is write-only for us).
+    public static async Task<string?> Query(object cmd)
+    {
+        try
+        {
+            using var p = new NamedPipeClientStream(".", "hyprdows" + AppState.Suffix, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await p.ConnectAsync(700);
+            await p.WriteAsync(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(cmd, AppState.Json).ReplaceLineEndings("") + "\n"));
+            using var r = new StreamReader(p);
+            using var timeout = new CancellationTokenSource(4000);
+            return await r.ReadLineAsync(timeout.Token);
+        }
+        catch { return null; }
+    }
+
     public void Send(object cmd)
     {
         try

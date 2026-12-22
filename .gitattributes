@@ -3,3 +3,5 @@
 *.gif binary
 *.wav binary
 *.ps1 text eol=crlf
+
+*.cmd text eol=crlf
