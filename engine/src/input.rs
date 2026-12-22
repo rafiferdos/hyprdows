@@ -9,7 +9,7 @@
 //! * A Raw Input watchdog notices when the hook has stopped seeing keys and reinstalls it.
 use crate::config::{self, Config, MOD_ALT, MOD_CTRL, MOD_SHIFT, MOD_WIN};
 use crate::worker::{self, Cmd};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use windows::core::w;
 use windows::Win32::Foundation::*;
@@ -68,6 +68,11 @@ static RAW_LAST_DOWN: AtomicU64 = AtomicU64::new(0);
 static LAST_REINSTALL: AtomicU64 = AtomicU64::new(0);
 pub static REINSTALLS: AtomicU32 = AtomicU32::new(0);
 
+pub static WHEEL: AtomicBool = AtomicBool::new(true);
+static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
+static WHEEL_TRAVEL: AtomicI32 = AtomicI32::new(0);
+const WM_WHEEL_ON: u32 = WM_APP + 13;
+const WM_WHEEL_OFF: u32 = WM_APP + 14;
 const WM_REINSTALL: u32 = WM_APP + 10;
 const WM_UNHOOK: u32 = WM_APP + 11;
 const WM_SILENT_UNHOOK: u32 = WM_APP + 12;
@@ -85,7 +90,7 @@ pub fn load_bindings(c: &Config) {
         let n = a.split(':').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
         let cmd = match a.split(':').next().unwrap_or("") {
             "goto" if n < c.desktops as usize => Cmd::Goto(n), "move" if n < c.desktops as usize => Cmd::Move(n),
-            "last" => Cmd::Last, "pin" => Cmd::Pin, "next" => Cmd::Next, "prev" => Cmd::Prev, _ => continue,
+            "last" => Cmd::Last, "pin" => Cmd::Pin, "scratch" => Cmd::Scratch, "scratch_set" => Cmd::ScratchSet, "next" => Cmd::Next, "prev" => Cmd::Prev, _ => continue,
         };
         v.push(Binding { mods, vk, cmd });
     }
@@ -111,7 +116,7 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let vk = k.vkCode;
             if vk < 256 { TRACK[vk as usize].store(if is_down { now } else { 0 }, Ordering::Relaxed); }
             if vk == 0x5B || vk == 0x5C {
-                if is_down { if !WIN_DOWN.swap(true, Ordering::Relaxed) { MASKED.store(false, Ordering::Relaxed); if active() { worker::send(Cmd::Warm); } } } else { WIN_DOWN.store(false, Ordering::Relaxed); }
+                if is_down { if !WIN_DOWN.swap(true, Ordering::Relaxed) { MASKED.store(false, Ordering::Relaxed); if active() { worker::send(Cmd::Warm); if WHEEL.load(Ordering::Relaxed) { post(WM_WHEEL_ON); } } } } else { WIN_DOWN.store(false, Ordering::Relaxed); post(WM_WHEEL_OFF); }
             } else if is_down {
                 if active() && !is_modifier(vk) {
                     if let Ok(mut held) = HELD.try_lock() {
@@ -128,6 +133,40 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         }
     }
     CallNextHookEx(None, code, wp, lp)
+}
+
+// ---------- Win + wheel ----------
+// A mouse hook sees every mouse move, so it only exists while Win is held.
+fn post(msg: u32) {
+    let t = HOOK_THREAD.load(Ordering::SeqCst);
+    if t != 0 { unsafe { let _ = PostThreadMessageW(t, msg, WPARAM(0), LPARAM(0)); } }
+}
+
+unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && wp.0 as u32 == WM_MOUSEWHEEL {
+        if !(async_down(0x5B) || async_down(0x5C)) { post(WM_WHEEL_OFF); } // missed the key-up
+        else if active() && !(async_down(0x10) || async_down(0x11) || async_down(0x12)) {
+            let m = &*(lp.0 as *const MSLLHOOKSTRUCT);
+            let delta = (m.mouseData >> 16) as u16 as i16 as i32;
+            let travel = WHEEL_TRAVEL.load(Ordering::Relaxed) + delta; // touchpads send many small steps
+            if travel.abs() >= 120 { WHEEL_TRAVEL.store(0, Ordering::Relaxed); mask_start(); worker::send(if travel > 0 { Cmd::Prev } else { Cmd::Next }); }
+            else { WHEEL_TRAVEL.store(travel, Ordering::Relaxed); }
+            return LRESULT(1);
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
+
+unsafe fn wheel_hook(on: bool) {
+    let h = MOUSE_HOOK.load(Ordering::SeqCst);
+    if on && h == 0 {
+        let Ok(hi) = GetModuleHandleW(None) else { return };
+        WHEEL_TRAVEL.store(0, Ordering::Relaxed);
+        if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(hi.into()), 0) { MOUSE_HOOK.store(h.0 as isize, Ordering::SeqCst); }
+    } else if !on && h != 0 {
+        let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
+        MOUSE_HOOK.store(0, Ordering::SeqCst);
+    }
 }
 
 // ---------- hook thread ----------
@@ -161,6 +200,8 @@ pub fn start() {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
                 WM_REINSTALL => { uninstall(); install(); }
+                WM_WHEEL_ON => wheel_hook(true),
+                WM_WHEEL_OFF => wheel_hook(false),
                 WM_UNHOOK => { uninstall(); config::log("hook removed (debug)"); }
                 WM_SILENT_UNHOOK => { // what Windows does on a hook timeout: the hook vanishes but we are not told
                     let h = HOOK.load(Ordering::SeqCst); if h != 0 { let _ = UnhookWindowsHookEx(HHOOK(h as *mut _)); } config::log("hook silently removed (debug)"); }

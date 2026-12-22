@@ -47,7 +47,7 @@ public sealed partial class MainWindow : Window
         Func<Page>? make = tag switch
         {
             "Overview" => () => new OverviewPage(), "Shortcuts" => () => new ShortcutsPage(), "Animation" => () => new AnimationPage(),
-            "Sound" => () => new SoundPage(), "Desktops" => () => new DesktopsPage(), "Behavior" => () => new BehaviorPage(), "General" => () => new GeneralPage(), _ => null
+            "Sound" => () => new SoundPage(), "Desktops" => () => new DesktopsPage(), "Behavior" => () => new BehaviorPage(), "Rules" => () => new RulesPage(), "General" => () => new GeneralPage(), _ => null
         };
         if (make == null) return;
         try { var p = make(); if (_cur != p.GetType()) Show(p); }

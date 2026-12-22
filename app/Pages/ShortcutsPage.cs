@@ -13,7 +13,7 @@ public sealed class ShortcutsPage : Page
         return p[0] switch
         {
             "goto" => $"Go to desktop {p[1]}", "move" => $"Move window to desktop {p[1]}", "last" => "Toggle last desktop",
-            "pin" => "Pin window to all desktops", "next" => "Next desktop", "prev" => "Previous desktop", _ => a
+            "pin" => "Pin window to all desktops", "scratch" => "Show / minimize scratchpad", "scratch_set" => "Mark window as scratchpad", "next" => "Next desktop", "prev" => "Previous desktop", _ => a
         };
     }
 

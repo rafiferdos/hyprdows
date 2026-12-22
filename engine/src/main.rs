@@ -5,6 +5,7 @@ mod config;
 mod conflicts;
 mod input;
 mod ipc;
+mod osd;
 mod vd;
 mod worker;
 
@@ -17,6 +18,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -103,6 +105,10 @@ unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     }
 }
 
+unsafe extern "system" fn on_window(_: HWINEVENTHOOK, _: u32, h: HWND, id_object: i32, id_child: i32, _: u32, _: u32) {
+    if id_object == 0 && id_child == 0 && worker::HAS_RULES.load(Ordering::Relaxed) && GetAncestor(h, GA_ROOT) == h { worker::send(Cmd::Place(h.0 as isize)); }
+}
+
 // ---------- self test ----------
 fn selftest() -> i32 {
     use std::io::Write;
@@ -145,6 +151,30 @@ fn selftest() -> i32 {
     check("native mode switch", w.vd.current().unwrap() == start, String::new());
     let mut c3 = w.cfg.clone(); c3.animation.mode = "off".into(); w.cfg = c3; w.go_pub(a).unwrap(); w.go_pub(start).unwrap();
     check("instant mode switch", w.vd.current().unwrap() == start, String::new());
+    // app rules, scratchpad and popup on a window of our own
+    unsafe {
+        let pump = || { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < 400 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(10)); } };
+        let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("hyprdows selftest"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 400, 200, None, None, None, None).unwrap();
+        pump();
+        w.cfg.rules.insert("hyprdows-engine.exe".into(), a as u32 + 1);
+        w.place(h, false);
+        let ids = w.vd.ids().unwrap();
+        check("app rule moves a new window", w.vd.window_desktop(h) == Some(ids[a]), String::new());
+        w.cfg.rules.clear();
+        let _ = SetForegroundWindow(h);
+        w.vd.move_window(h, start).unwrap(); pump();
+        w.scratch_set(h);
+        w.vd.move_window(h, a).unwrap(); pump();
+        w.toggle_scratch().unwrap(); pump();
+        check("scratchpad comes to this desktop", w.vd.window_desktop(h) == Some(ids[start]), String::new());
+        let _ = SetForegroundWindow(h); pump();
+        if GetForegroundWindow() == h { w.toggle_scratch().unwrap(); pump(); check("scratchpad minimizes, not hidden", IsIconic(h).as_bool() && IsWindowVisible(h).as_bool(), String::new()); }
+        else { println!("SKIP scratchpad minimize (test window could not take focus)"); }
+        let _ = DestroyWindow(h);
+        osd::create(); osd::show("2", "Desktop 2"); pump();
+        let p = FindWindowW(w!("HyprdowsOsd"), None).unwrap_or_default();
+        check("popup appears", !p.0.is_null() && IsWindowVisible(p).as_bool(), String::new());
+    }
     println!("{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     let _ = writeln!(log, "{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     fails
@@ -189,6 +219,9 @@ fn main() {
         TRAY_HWND.store(hw.0 as isize, Ordering::SeqCst);
         let mut d = tray_data(hw); d.hIcon = make_icon(1); let _ = Shell_NotifyIconW(NIM_ADD, &d);
         input::start();
+        osd::create();
+        // new and newly revealed windows, for the app rules (delivered to this thread's message loop)
+        for ev in [EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED] { SetWinEventHook(ev, ev, None, Some(on_window), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); }
         // config file watcher: reload bindings when the app saves
         std::thread::spawn(|| { let mut last = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();
             loop { std::thread::sleep(std::time::Duration::from_millis(500)); let m = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();

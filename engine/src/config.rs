@@ -58,6 +58,12 @@ pub struct Config {
     pub autostart: bool,
     /// the first-run setup check has been completed
     pub onboarded: bool,
+    /// popup with the desktop number after each switch
+    pub popup: bool,
+    /// Win + mouse wheel goes to the previous / next desktop
+    pub wheel: bool,
+    /// program file name ("slack.exe") -> desktop number its new windows are sent to
+    pub rules: HashMap<String, u32>,
     pub animation: AnimCfg,
     pub sound: SoundCfg,
     pub shortcuts: Vec<Shortcut>,
@@ -75,6 +81,8 @@ pub fn default_shortcuts(n: u32) -> Vec<Shortcut> {
     v.push(Shortcut { action: "pin".into(), keys: "Win+Shift+P".into() });
     v.push(Shortcut { action: "prev".into(), keys: "Win+Shift+Left".into() });
     v.push(Shortcut { action: "next".into(), keys: "Win+Shift+Right".into() });
+    v.push(Shortcut { action: "scratch".into(), keys: "Win+Shift+Grave".into() });
+    v.push(Shortcut { action: "scratch_set".into(), keys: "Win+Shift+X".into() });
     v
 }
 
@@ -86,11 +94,16 @@ pub fn fill_shortcuts(v: &mut Vec<Shortcut>, n: u32) {
     }
 }
 
+/// 0-based desktop for a program's new windows, if there is a rule for it.
+pub fn rule_for(rules: &HashMap<String, u32>, exe: &str) -> Option<usize> {
+    rules.iter().find(|(k, _)| k.eq_ignore_ascii_case(exe)).filter(|(_, n)| (1..=9).contains(*n)).map(|(_, n)| *n as usize - 1)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             engine_enabled: true, desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
-            create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false,
+            create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false, popup: true, wheel: true, rules: HashMap::new(),
             animation: AnimCfg::default(), sound: SoundCfg::default(),
             shortcuts: default_shortcuts(9), launch: HashMap::new(),
         }
@@ -213,6 +226,12 @@ mod tests {
         assert_eq!(v[0].keys, ""); assert_eq!(v[1].keys, "Win+F2");
         assert!(v.iter().any(|s| s.action == "move:3" && s.keys == "Win+Shift+3"));
         assert_eq!(parse_keys(""), None);
+    }
+    #[test] fn rules_match_the_exe_name() {
+        let r = HashMap::from([("Slack.exe".to_string(), 4), ("bad.exe".to_string(), 12)]);
+        assert_eq!(rule_for(&r, "slack.EXE"), Some(3));
+        assert_eq!(rule_for(&r, "code.exe"), None);
+        assert_eq!(rule_for(&r, "bad.exe"), None);
     }
     #[test] fn config_roundtrip() {
         let c = Config::default(); let s = serde_json::to_string(&c).unwrap(); let d: Config = serde_json::from_str(&s).unwrap(); assert_eq!(c, d);

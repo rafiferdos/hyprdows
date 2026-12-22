@@ -12,6 +12,7 @@ public static class Ui
     {
         ("Overview", "\uE80F", 0x3B5BDB, 0x7048E8), ("Shortcuts", "\uE765", 0xC2410C, 0xBE185D), ("Animation", "\uE768", 0x0F766E, 0x15803D),
         ("Sound", "\uE767", 0xA21CAF, 0x6D28D9), ("Desktops", "\uE7F4", 0x0369A1, 0x4338CA), ("Behavior", "\uE9E9", 0x9D174D, 0xB91C1C),
+        ("Rules", "\uE71D", 0x3F6212, 0x0F766E),
         ("General", "\uE713", 0x334155, 0x52525B), ("Setup", "\uE73E", 0xB45309, 0x9A3412),
     };
     static readonly bool HighContrast = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;

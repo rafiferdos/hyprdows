@@ -11,11 +11,12 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// `Goto` comes from a hotkey (pressing the current desktop bounces back), `Show` from the app (it never bounces).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp }
+pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp, Scratch, ScratchSet, Place(isize) }
 
 impl Cmd {
     /// Commands that change the desktop: only these interrupt a running slide.
@@ -39,6 +40,8 @@ pub fn coalesce(batch: Vec<Cmd>) -> Vec<Cmd> {
 
 /// Switch commands sent but not started yet.
 pub static SWITCHES: AtomicUsize = AtomicUsize::new(0);
+/// lets the window watcher skip the work while there are no app rules
+pub static HAS_RULES: AtomicBool = AtomicBool::new(false);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 static EVENTS: OnceLock<Mutex<Vec<Box<dyn Fn(&str) + Send>>>> = OnceLock::new();
 pub static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -69,6 +72,10 @@ pub struct Worker {
     audio_err: String,
     cur_id: windows::core::GUID,
     pub last_stats: crate::anim::Stats,
+    scratch: Option<isize>,
+    /// windows that existed already or were handled: rules apply to new windows, once
+    seen: std::collections::HashSet<isize>,
+    retries: Vec<(Instant, isize)>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -81,11 +88,30 @@ fn is_app_window(h: HWND) -> bool {
     }
 }
 
-fn app_windows_zorder() -> Vec<HWND> {
+fn all_windows() -> Vec<HWND> {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> windows::core::BOOL { (*(l.0 as *mut Vec<HWND>)).push(h); windows::core::BOOL(1) }
     let mut v: Vec<HWND> = vec![];
     unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); }
-    v.into_iter().filter(|&h| is_app_window(h)).collect()
+    v
+}
+
+fn app_windows_zorder() -> Vec<HWND> { all_windows().into_iter().filter(|&h| is_app_window(h)).collect() }
+
+fn exe_name(h: HWND) -> String {
+    unsafe {
+        let mut pid = 0u32; GetWindowThreadProcessId(h, Some(&mut pid));
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let mut buf = [0u16; 512]; let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(p);
+        if !ok { return String::new(); }
+        String::from_utf16_lossy(&buf[..len as usize]).rsplit('\\').next().unwrap_or("").to_string()
+    }
+}
+
+fn title(h: HWND) -> String {
+    let mut buf = [0u16; 128]; let n = unsafe { GetWindowTextW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
 fn is_fullscreen() -> bool {
@@ -115,8 +141,7 @@ impl Worker {
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
-        crate::input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default() })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![] }).map(|mut w: Worker| { w.apply_settings(); w })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -125,7 +150,7 @@ impl Worker {
     pub fn run(mut self, rx: Receiver<Cmd>) {
         self.sync();
         loop {
-            let wait = self.deferred.iter().map(|d| d.0.saturating_duration_since(Instant::now())).min().map_or(150, |d| d.as_millis().min(150) as u64).max(1);
+            let wait = self.deferred.iter().map(|d| d.0).chain(self.retries.iter().map(|r| r.0)).map(|t| t.saturating_duration_since(Instant::now())).min().map_or(150, |d| d.as_millis().min(150) as u64).max(1);
             match rx.recv_timeout(Duration::from_millis(wait)) {
                 Ok(c) => {
                     let mut batch = vec![c];
@@ -143,6 +168,7 @@ impl Worker {
                 Err(_) => break,
             }
             self.flush_deferred();
+            self.flush_retries();
         }
     }
 
@@ -163,7 +189,7 @@ impl Worker {
     }
 
     pub fn handle(&mut self, c: Cmd) {
-        let quiet = matches!(c, Cmd::Warm);
+        let quiet = matches!(c, Cmd::Warm | Cmd::Place(_));
         if !quiet { crate::config::log(&format!("cmd {c:?}")); }
         let mut r = self.exec(c.clone());
         if let Err(e) = &r {
@@ -187,12 +213,16 @@ impl Worker {
     fn exec(&mut self, c: Cmd) -> Result<(), String> {
         let active = self.cfg.engine_enabled && !PAUSED.load(Ordering::SeqCst);
         if !active && !matches!(c, Cmd::Reload | Cmd::PlaySound(_) | Cmd::Preview | Cmd::Warm | Cmd::Rename(..) | Cmd::FocusApp) { return Ok(()); }
+        // (a paused or disabled engine neither moves new windows nor touches the scratchpad)
         match c {
             // Win went down: grab the screen now, and remember it (Win+Tab and Ctrl+Win+arrows start here too)
             Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); } } }
             Cmd::Goto(n) => self.go(n)?,
             Cmd::Show(n) => self.go_inner(n, false)?,
             Cmd::FocusApp => self.focus_app(),
+            Cmd::Place(h) => self.place(HWND(h as *mut _), true),
+            Cmd::ScratchSet => self.scratch_set(unsafe { GetForegroundWindow() }),
+            Cmd::Scratch => self.toggle_scratch()?,
             Cmd::Last => { let p = self.prev; self.go(p)? }
             Cmd::Next => { let c = self.vd.current()?; let n = (c + 1).min(self.cfg.desktops as usize - 1); if n != c { self.go(n)? } }
             Cmd::Prev => { let c = self.vd.current()?; if c > 0 { self.go(c - 1)? } }
@@ -200,7 +230,7 @@ impl Worker {
             Cmd::Pin => { let h = unsafe { GetForegroundWindow() }; if is_app_window(h) { self.vd.toggle_pin(h)?; } }
             Cmd::Reload => {
                 self.cfg = Config::load();
-                crate::input::ENGINE_ON.store(self.cfg.engine_enabled, Ordering::SeqCst);
+                self.apply_settings();
                 crate::input::load_bindings(&self.cfg);
                 crate::set_autostart(self.cfg.autostart);
             }
@@ -282,6 +312,72 @@ impl Worker {
         Ok(())
     }
 
+    /// Push config values to the places that read them without the worker.
+    pub fn apply_settings(&mut self) {
+        crate::input::ENGINE_ON.store(self.cfg.engine_enabled, Ordering::SeqCst);
+        crate::input::WHEEL.store(self.cfg.wheel, Ordering::SeqCst);
+        crate::osd::ENABLED.store(self.cfg.popup, Ordering::SeqCst);
+        let has = !self.cfg.rules.is_empty();
+        // rules are about windows opened from now on, never about the ones already there
+        if has && !HAS_RULES.load(Ordering::SeqCst) { self.seen.extend(all_windows().into_iter().map(|h| h.0 as isize)); }
+        HAS_RULES.store(has, Ordering::SeqCst);
+    }
+
+    /// Send a new window to the desktop its program has a rule for, without following it.
+    pub fn place(&mut self, h: HWND, may_retry: bool) {
+        let key = h.0 as isize;
+        if self.seen.contains(&key) || self.cfg.rules.is_empty() || !self.cfg.engine_enabled || PAUSED.load(Ordering::SeqCst) { return; }
+        if !is_app_window(h) {
+            // some programs show the window before it has a title
+            if may_retry && unsafe { IsWindow(Some(h)).as_bool() } { self.retries.push((Instant::now() + Duration::from_millis(600), key)); }
+            return;
+        }
+        if unsafe { GetWindow(h, GW_OWNER) }.is_ok_and(|o| !o.0.is_null()) { return; } // dialogs stay with their owner
+        let exe = exe_name(h);
+        let Some(to) = rule_for(&self.cfg.rules, &exe) else { return };
+        if self.cfg.create_on_demand && self.vd.ensure_count(to + 1).is_err() { return; }
+        if self.vd.current().is_ok_and(|c| c != to) {
+            match self.vd.move_window(h, to) {
+                Ok(()) => { crate::config::log(&format!("rule: {exe} -> desktop {}", to + 1)); if let (Ok(ids), Some(a)) = (self.vd.ids(), self.anim.as_mut()) { if let Some(id) = ids.get(to) { a.forget(id.to_u128()); } } }
+                Err(e) => { crate::config::log(&format!("rule for {exe} failed: {e}")); return; }
+            }
+        }
+        self.seen.insert(key);
+        if self.seen.len() > 2000 { self.seen.retain(|&k| unsafe { IsWindow(Some(HWND(k as *mut _))).as_bool() }); }
+    }
+
+    fn flush_retries(&mut self) {
+        let now = Instant::now();
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retries).into_iter().partition(|r| r.0 <= now);
+        self.retries = rest;
+        for (_, h) in due { self.place(HWND(h as *mut _), false); }
+    }
+
+    pub fn scratch_set(&mut self, h: HWND) {
+        if !is_app_window(h) { return; }
+        if self.scratch == Some(h.0 as isize) { self.scratch = None; crate::osd::show("\u{2715}", "Scratchpad cleared"); return; }
+        self.scratch = Some(h.0 as isize);
+        crate::osd::show("\u{2713}", &format!("Scratchpad: {}", title(h)));
+    }
+
+    /// Show the scratchpad window here, or minimize it if it is already in front. Never hidden, so it can't get lost.
+    pub fn toggle_scratch(&mut self) -> Result<(), String> {
+        let Some(h) = self.scratch.map(|k| HWND(k as *mut _)).filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }) else {
+            self.scratch = None;
+            crate::osd::show("?", "No scratchpad window yet");
+            return Ok(());
+        };
+        let here = self.vd.on_current(h);
+        if here && unsafe { !IsIconic(h).as_bool() && GetForegroundWindow() == h } {
+            unsafe { let _ = ShowWindow(h, SW_MINIMIZE); }
+            return Ok(());
+        }
+        if !here { let cur = self.vd.current()?; self.vd.move_window(h, cur)?; }
+        unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
+        activate(h);
+        Ok(())
+    }
+
     /// Bring the running settings window to this desktop, or start it.
     fn focus_app(&self) {
         let Ok(h) = (unsafe { FindWindowW(windows::core::w!("WinUIDesktopWin32WindowClass"), windows::core::w!("Hyprdows")) }) else {
@@ -340,7 +436,9 @@ impl Worker {
         *STATUS.lock().unwrap() = s.clone();
         emit(&s);
         let t = TRAY_HWND.load(Ordering::SeqCst);
-        if t != 0 && idx != self.tray_idx { self.tray_idx = idx; unsafe { let _ = PostMessageW(Some(HWND(t as *mut _)), WM_APP + 2, WPARAM(idx + 1), LPARAM(0)); } }
+        if t != 0 && idx != self.tray_idx {
+            if self.tray_idx != usize::MAX { let name = names.get(idx).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("Desktop {}", idx + 1)); crate::osd::show(&(idx + 1).to_string(), &name); }
+            self.tray_idx = idx; unsafe { let _ = PostMessageW(Some(HWND(t as *mut _)), WM_APP + 2, WPARAM(idx + 1), LPARAM(0)); } }
     }
 
     pub fn overlay_up(&self) -> bool { self.anim.as_ref().is_some_and(|a| a.overlay_up()) }

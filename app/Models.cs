@@ -35,6 +35,9 @@ public class Config
     public bool SkipAnimFullscreen { get; set; } = true;
     public bool Autostart { get; set; } = true;
     public bool Onboarded { get; set; }
+    public bool Popup { get; set; } = true;
+    public bool Wheel { get; set; } = true;
+    public Dictionary<string, int> Rules { get; set; } = new();
     public AnimCfg Animation { get; set; } = new();
     public SoundCfg Sound { get; set; } = new();
     public List<Shortcut> Shortcuts { get; set; } = DefaultShortcuts(9);
@@ -53,6 +56,8 @@ public class Config
         v.Add(new() { Action = "pin", Keys = "Win+Shift+P" });
         v.Add(new() { Action = "prev", Keys = "Win+Shift+Left" });
         v.Add(new() { Action = "next", Keys = "Win+Shift+Right" });
+        v.Add(new() { Action = "scratch", Keys = "Win+Shift+Grave" });
+        v.Add(new() { Action = "scratch_set", Keys = "Win+Shift+X" });
         return v;
     }
 
