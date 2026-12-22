@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0
+**Windows style or Hyprland style**
+- A new choice in Setup and on the Home page. Windows style is what you had. Hyprland style makes the desktops feel like one place: the apps of every workspace stay on the taskbar and in Alt+Tab, the taskbar stands still during a switch, and Win+Tab opens the new overview.
+- The taskbar and Alt+Tab part uses Windows' own options (Settings > System > Multitasking). Your old values are kept and put back when you switch style or uninstall.
+- Updating changes nothing by itself: you stay on Windows style until you choose.
+
+**Overview**
+- Every workspace with its real windows, live. Click to go there, drag a window to another workspace, or type to find one. Arrow keys, wheel, Tab, 1–9, Enter and Esc work too.
+- Layouts Orbit (current workspace large in the middle) and Grid. Opens with Zoom, Cascade, Float or Fade, with its own speed and curve, in light or dark and your accent colour.
+- Inspired by the overview of the [iNiR](https://github.com/snowarch/iNiR) shell. All code and drawing here is our own.
+- Main monitor only. The three-finger swipe still opens Windows' Task View. Minimized windows are icons, because Windows has no picture of them.
+
+**Transitions**
+- New: Windows glide and Windows glide up. Only the windows move, wallpaper and taskbar stand still, as in Hyprland and niri. 16 transitions now.
+
+**App**
+- The old Overview page is now called Home, and Overview has the settings of the new overview.
+
 ## 2.3.0
 **Smoother**
 - The start of a switch no longer stutters. 2.2 lost two or three refreshes in a row there, every time. In 300 measured slides on an integrated GPU at 100 Hz, 286 had no gap longer than two refreshes, and the longest was 30 ms (`--bench`).

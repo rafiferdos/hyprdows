@@ -2,6 +2,10 @@
 
 Hyprdows itself is under the MIT licence (see LICENSE). It contains work by others:
 
+## iNiR (idea, no code)
+
+The overview is inspired by the one in [iNiR](https://github.com/snowarch/iNiR), a desktop shell for Linux (GPL-3.0). It was written from scratch: no code, shaders or images of iNiR are part of Hyprdows.
+
 ## gl-transitions
 
 The **Water ripple** transition is adapted from *WaterDrop* by Paweł Płóciennik, the **Ribbed glass** transition from *ReededGlass* by gre. Both were rewritten in HLSL and changed (`engine/src/fx.hlsl`). Source: https://github.com/gl-transitions/gl-transitions

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/img/icon.png" alt="Hyprdows icon" width="96"></p>
 <h1 align="center">Hyprdows</h1>
-<p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with 14 GPU-drawn transitions, 12 stereo switch sounds, and a native WinUI 3 settings app.</p>
+<p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with 16 GPU-drawn transitions, an overview of every workspace, 12 stereo switch sounds, and a native WinUI 3 settings app.</p>
 
 <p align="center">
   <a href="https://github.com/rafiferdos/hyprdows/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rafiferdos/hyprdows?style=flat-square&color=5C7CFA"></a>
@@ -24,10 +24,26 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 
 - **Win + 1 … 9** jumps straight to the desktop, creating it if needed.
 - **Slide-through animation:** going 1 → 3 shows desktop 2 flying past in a single GPU-drawn slide along a bezier curve you can edit, instead of Windows' stepwise animation.
-- **14 transitions, 10 curves:** from a plain fade to a cube, a curtain or a drop of water, each with its own feel.
+- **Two styles, your choice.** Windows style keeps everything as Windows does it. **Hyprland style** makes the desktops feel like one place: every app stays on the taskbar and in Alt+Tab, the taskbar stands still, and Win+Tab opens the overview.
+- **16 transitions, 10 curves:** from a plain fade to a cube, a curtain or a drop of water, each with its own feel.
 - **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Twelve packs.
 - **Everything configurable in a native app** that shows what a setting does: small animated pictures, shortcuts drawn as keys and a live animation preview.
-- **A first-run setup check** that tells you which shortcuts already mean something on your PC and lets you decide.
+- **A first-run setup** that asks for your style, tells you which shortcuts already mean something on your PC and lets you decide.
+
+## Overview
+
+<p align="center">
+  <img src="docs/img/overview.gif" alt="The desktop shrinks into the middle of the screen while four other workspaces appear around it, each with its windows" width="860">
+</p>
+
+<p align="center"><sub>Drawn by the engine, here over made-up windows. On your PC they are your real windows, live.</sub></p>
+
+**Win+Tab** in Hyprland style. Every workspace is a tile with its windows where they really are, still moving. Click a workspace or a window to go there, drag a window to another workspace, or start typing to find one. Arrow keys, wheel, Tab, 1–9, Enter and Esc work too. Two layouts (Orbit, Grid) and four ways to open (Zoom, Cascade, Float, Fade). Minimized windows are shown as icons.
+
+<p align="center">
+  <img src="docs/img/overview-grid.png" alt="Grid layout in the light theme: a window is being dragged from workspace 1 to workspace 3" width="49%">
+  <img src="docs/img/overview-search.png" alt="Orbit layout: typing mail brings up the workspace with the mail window and marks it" width="49%">
+</p>
 
 ## Transitions
 
@@ -35,7 +51,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
   <img src="docs/img/transitions.gif" alt="Twelve transitions side by side: curtain, card deck, circle reveal, whip, cube, liquid, water ripple, ribbed glass, parallax, zoom, slide and fade, fade" width="860">
 </p>
 
-<p align="center"><sub>Drawn by the engine's own shaders. Not shown: Slide and Slide up.</sub></p>
+<p align="center"><sub>Drawn by the engine's own shaders. Not shown: Slide, Slide up, and the two glides, where only the windows move and wallpaper and taskbar stand still.</sub></p>
 
 ## Features
 
@@ -43,7 +59,9 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 |---|---|
 | ⌨️ **Win+1…9** | Switch desktop. On the desktop you're already on it jumps back to the previous one (back-and-forth). **Win+\`** toggles the last desktop. |
 | 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
-| 🎞️ **Transitions** | Slide, Slide up, Fade, Slide and fade, Parallax, Zoom, Curtain, Card deck, Circle reveal, Whip, Cube, Liquid, Water ripple, Ribbed glass. Or Windows' native animation, or none. |
+| 🔭 **Overview** | All workspaces and windows at a glance, live, with drag and drop and search. Hyprland style, **Win+Tab**. |
+| 🧱 **One taskbar for all** | Hyprland style: apps of every workspace on the taskbar and in Alt+Tab. Your old Windows settings come back when you switch style or uninstall. |
+| 🎞️ **Transitions** | Slide, Slide up, Windows glide, Windows glide up, Fade, Slide and fade, Parallax, Zoom, Curtain, Card deck, Circle reveal, Whip, Cube, Liquid, Water ripple, Ribbed glass. Or Windows' native animation, or none. |
 | 📈 **Curves** | Hyprland, Snappy, Smooth, Cinematic, Glide, Overshoot, Spring, Bounce, Anticipate, Linear, or draw your own. Any duration. |
 | ⚡ **Smooth on small GPUs** | Developed on an integrated GPU. Effects step down by themselves when a GPU cannot keep up. |
 | 🔊 **Switch sounds** | Twelve packs in real stereo, equally loud, with volume, pitch, tick and direction controls. Samples below. |
@@ -63,8 +81,9 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 ## The app
 
 <p align="center">
-  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: current desktop, desktop buttons, quick settings" width="49%">
-  <img src="docs/img/app-setup.png" alt="Hyprdows setup check: conflicting shortcuts drawn as keys, with a choice for each" width="49%">
+  <img src="docs/img/app-home.png" alt="Hyprdows Home page: current desktop, desktop buttons, the choice of style and quick settings" width="49%">
+  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: layouts and opening animations as pictures" width="49%">
+  <img src="docs/img/app-setup.png" alt="Hyprdows setup: Windows style or Hyprland style, and conflicting shortcuts with a choice for each" width="49%">
   <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: live preview above a gallery of transitions" width="49%">
   <img src="docs/img/app-rules.png" alt="Hyprdows Rules page: app rules and scratchpad" width="49%">
 </p>

@@ -25,7 +25,7 @@ Microsoft documents that a low-level hook that is too slow is removed silently o
 
 Two pipes, deliberately: `\.\pipe\hyprdows` (commands app → engine, JSON lines) and `\.\pipe\hyprdows-events` (status engine → app). Windows serializes I/O on a synchronous handle, so a write blocks while another thread is blocked in a read on the same handle; the first version shared one handle and froze the worker. The worker only ever `try_send`s into a bounded channel.
 
-Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename{n,name}`, `pause{on}`, `status`, `debug{what}`, `focus_app`, `conflicts`, `quit` (debug builds also have `dump_frame`, which writes `frame.bmp` into the config folder). Both pipes are created with an owner/SYSTEM/Administrators-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`.
+Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename{n,name}`, `pause{on}`, `status`, `debug{what}`, `focus_app`, `conflicts`, `overview`, `quit` (debug builds also have `dump_frame`, which writes `frame.bmp` into the config folder). Both pipes are created with an owner/SYSTEM/Administrators-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`.
 
 ## Animation
 
@@ -51,7 +51,25 @@ Checks:
 | `--selftest-fx` | Off-screen, on the GPU and on Windows' software renderer: every style must start and end on exactly the real pictures. Prints ms per frame |
 | `--bench N [idle_ms] [style]` | N switches there and back, with numbered frames that a second process (`--watch`) reads from the screen: frames lost and worst gap |
 | `--selftest` | Switching, retargeting, rules, scratchpad, popup, and the frame gap as seen on screen |
+| `--bench-overview N` | Opens and closes the overview N times, measured the same way |
+| `--render-overview` | The overview over made-up windows, off-screen (`tools/make_clips.py --overview`) |
 | `--render-clips` | Film strips for the app's pictures (`tools/make_clips.py`) |
+
+## Overview
+
+`overview.rs` runs it on the worker thread, on the animator's overlay window, until something is chosen. `scene.rs` holds layout, input logic and painting and knows no real windows, so `--render-overview` can draw it off-screen.
+
+- The overlay normally never takes focus. For the overview `WS_EX_NOACTIVATE` is removed and its window procedure queues mouse and keyboard. Hotkeys keep arriving on the worker's channel, so Win+3 works in it.
+- Windows are captured with Windows.Graphics.Capture, one session each (`live.rs`). That also works for windows on other desktops and Store apps; a minimized window gives no picture. DWM thumbnails were not used: no rounded corners, and nothing can be drawn over them.
+- Starting a session takes about 7 ms, and capturing during an animation costs refreshes. So sessions start on their own thread after the overview has opened; it opens with the last picture of each window (kept at half size). `Prime` collects the first ones after the engine starts.
+- Opening and closing begin and end pixel-identical to the real desktop, as with the transitions. On the way out the desktop is switched under the overlay first, and the tile dissolves into a picture of the finished desktop.
+- `--bench-overview N [animation] [layout]` measures it on screen.
+
+## Hyprland style
+
+The workspaces are still Windows' virtual desktops: hiding windows by hand on one desktop can lose them after a crash, and Windows keeps track of these. `taskbar.rs` sets "show windows of all desktops" for the taskbar and Alt+Tab. Explorer ignores a plain registry change, so it goes through the component behind Windows' Settings (`SettingsHandlers_nt.dll`, `GetSetting`), which is undocumented: it runs in a process of its own (`--taskbar`), checks the result, and falls back to the registry, which counts from the next sign-in.
+
+The glide transitions need to know what is a window: `fx.hlsl` gets the window rectangles and a picture of the desktop without windows (a capture of `Progman`). What is neither window nor wallpaper, such as the taskbar, stays where it is.
 
 ## Other parts
 
@@ -68,6 +86,7 @@ Verified against [MScholtes/VirtualDesktop](https://github.com/MScholtes/Virtual
 | Interface | Slots used |
 |---|---|
 | `IVirtualDesktopManagerInternal` | GetCount 3, MoveViewToDesktop 4, GetCurrentDesktop 6, GetDesktops 7, SwitchDesktop 9, CreateDesktop 11, SetName 16, SwitchDesktopWithAnimation 22, WaitForAnimationToComplete 24 |
+| `IApplicationView` | GetAppUserModelId 17, GetShowInSwitchers 27 |
 | `IApplicationViewCollection` | GetViewForHwnd 6 |
 | `IVirtualDesktopPinnedApps` | IsViewPinned 6, PinView 7, UnpinView 8 |
 | `IVirtualDesktop` | GetId 4, GetName 5 |

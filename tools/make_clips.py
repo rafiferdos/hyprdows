@@ -108,10 +108,10 @@ def hills(w, h):
     return im
 
 ENGINE = os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe")
-if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder>
+if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
     to = sys.argv[sys.argv.index("--overview") + 1]; os.makedirs(to, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
-        overview(t, 1920, 1080, hills(1920, 1080)); subprocess.run([ENGINE, "--render-overview", t, t, "1920", "1080", "9"], check=True)
+        overview(t, 1920, 1080, hills(1920, 1080)); subprocess.run([ENGINE, "--render-overview", t, t, "1920", "1080", sys.argv[sys.argv.index("--overview") + 2] if len(sys.argv) > sys.argv.index("--overview") + 2 else "9"], check=True)
         for f in sorted(os.listdir(t)):
             if f.startswith(("still-", "ov-")):
                 b = open(os.path.join(t, f), "rb").read(); n = 1920 * 1080 * 4

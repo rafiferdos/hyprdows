@@ -5,6 +5,12 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | Key | Default | Meaning |
 |---|---|---|
 | `engine_enabled` | `true` | `false` hands every shortcut back to Windows |
+| `workspace_style` | `"windows"` | `"hyprland"`: apps of every workspace on the taskbar and in Alt+Tab, the taskbar stands still, the `overview` shortcut is active |
+| `overview.layout` | `"orbit"` | `orbit` or `grid` |
+| `overview.animation` | `"zoom"` | `zoom`, `cascade`, `float`, `fade` |
+| `overview.duration_ms` | `420` | Time to open (40–3000); closing is a little faster |
+| `overview.curve` | `"hyprland"` | One of the curves below, except `custom` |
+| `overview.live` | `true` | Windows keep moving in the overview; `false` = one picture of each |
 | `desktops` | `9` | Highest N bound to Win+N (1–9) |
 | `back_and_forth` | `true` | Win+N on the current desktop jumps to the previous one |
 | `smart_focus` | `true` | Focus a window on the new desktop after switching |
@@ -17,12 +23,12 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | `rules` | `{}` | `{"slack.exe": 4}`: new windows of that program go to desktop 4 |
 | `autostart` | `true` | Start the engine at sign-in (HKCU `Run`) |
 | `animation.mode` | `"hyprdows"` | `"hyprdows"` (GPU transitions), `"native"`, `"off"` |
-| `animation.style` | `"slide"` | `slide`, `slidevert`, `fade`, `slidefade`, `parallax`, `zoom`, `curtain`, `cards`, `iris`, `whip`, `cube`, `liquid`, `ripple`, `glass` |
+| `animation.style` | `"slide"` | `slide`, `slidevert`, `glide`, `glidevert`, `fade`, `slidefade`, `parallax`, `zoom`, `curtain`, `cards`, `iris`, `whip`, `cube`, `liquid`, `ripple`, `glass` |
 | `animation.duration_ms` | `320` | Base time for one desktop (40–3000) |
 | `animation.curve` | `"hyprland"` | `hyprland`, `snappy`, `smooth`, `cinematic`, `glide`, `overshoot`, `spring`, `bounce`, `anticipate`, `linear`, or `custom` to use `bezier` |
 | `animation.bezier` | `[0.23, 1, 0.32, 1]` | Your own curve: control points `x1, y1, x2, y2`; y may overshoot |
 | `animation.distance_scale` | `0.35` | Extra duration per desktop passed (fraction of `duration_ms`) |
-| `animation.pass_through` | `true` | Show intermediate desktops flying past; `false` = one direct slide. Only `slide`, `slidevert`, `cards` and `cube` do this |
+| `animation.pass_through` | `true` | Show intermediate desktops flying past; `false` = one direct slide. Only the slides, the glides, `cards` and `cube` do this |
 | `sound.pack` | `"detent"` | `detent`, `glass`, `air`, `pebble`, `swoosh`, `deep`, `key`, `wood`, `switch`, `paper`, `droplet`, `notes` or `off` |
 | `sound.volume` | `0.45` | 0–1, perceptual curve |
 | `sound.pitch` | `0` | Semitones, shifts the whole pack |
@@ -34,14 +40,14 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 
 ## Shortcuts
 
-Actions: `goto:N`, `move:N`, `last`, `pin`, `next`, `prev`, `scratch`, `scratch_set`. Empty `keys` turns a shortcut off. Keys are `Modifier+Modifier+Key`, for example `Win+Shift+3`.
+Actions: `goto:N`, `move:N`, `last`, `pin`, `next`, `prev`, `scratch`, `scratch_set`, `overview` (only in Hyprland style). Empty `keys` turns a shortcut off. Keys are `Modifier+Modifier+Key`, for example `Win+Shift+3`.
 
 - Modifiers: `Win`, `Shift`, `Ctrl`, `Alt`
 - Keys: `0`–`9`, `A`–`Z`, `F1`–`F24`, `Left`, `Right`, `Up`, `Down`, `Tab`, `Space`, `Enter`, `Escape`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `Semicolon`, `Quote`, `LBracket`, `RBracket`, `Backslash`
 
 Hyprdows only claims the exact modifier set you write, so `Win+1` does not fire for `Win+Shift+1`, and other tools' `Ctrl+Win` or `Alt+Win` shortcuts keep working.
 
-Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last), `Win+Shift+P` (pin), `Win+Shift+Left/Right` (previous/next), `Win+Shift+X` (mark scratchpad), `Win+Shift+Grave` (show/minimize scratchpad).
+Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last), `Win+Shift+P` (pin), `Win+Shift+Left/Right` (previous/next), `Win+Shift+X` (mark scratchpad), `Win+Shift+Grave` (show/minimize scratchpad), `Win+Tab` (overview).
 
 ## Environment variables
 
@@ -53,4 +59,5 @@ Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last),
 ## Files
 
 - `config.json`: settings
+- `taskbar-backup.json`: exists while Hyprland style is on. The two Windows settings it changed, as they were before
 - `engine.log` (rotates to `engine.log.old` at 1 MB): timestamped engine activity. A Win+key press is logged with the modifiers seen and the action chosen, only while Win is held.

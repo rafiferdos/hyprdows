@@ -301,7 +301,6 @@ fn bench_overview(n: usize, animation: String, layout: String) -> i32 {
 
 fn main() {
     std::panic::set_hook(Box::new(|i| config::log(&format!("PANIC: {i}"))));
-    config::log("engine starting");
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     if let Some(i) = std::env::args().position(|a| a == "--taskbar") {
         let n = |k: usize| std::env::args().nth(i + k).and_then(|v| v.parse().ok()).unwrap_or(1);
@@ -338,6 +337,7 @@ fn main() {
         let dir = std::env::args().nth(i + 1).unwrap_or_else(|| "sounds".into());
         std::process::exit(match audio::export_wavs(std::path::Path::new(&dir)) { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } });
     }
+    config::log("engine starting");
     unsafe {
         let _m = CreateMutexW(None, true, &HSTRING::from(format!("Local\\HyprdowsEngine{}", config::suffix()))).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
