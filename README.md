@@ -24,7 +24,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 - **Win + 1 … 9** jumps straight to the desktop, creating it if needed.
 - **Slide-through animation:** going 1 → 3 shows desktop 2 flying past in a single GPU-drawn slide along a bezier curve you can edit, instead of Windows' stepwise animation.
 - **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Four synthesized packs.
-- **Everything configurable in a native app**, with live curve preview, rebindable shortcuts and per-desktop settings.
+- **Everything configurable in a native app** that shows what a setting does: small animated pictures, shortcuts drawn as keys and a live animation preview.
 - **A first-run setup check** that tells you which shortcuts already mean something on your PC and lets you decide.
 
 ## Features
@@ -42,6 +42,8 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 | 🗂️ **Scratchpad** | Mark any window (**Win+Shift+X**), then bring it to you or minimize it from any desktop (**Win+Shift+`**). |
 | 🎯 **Smart focus** | After a switch a window on the new desktop gets focus, so you can type immediately. |
 | 🚀 **Launch on empty** | Bind an app to a desktop; switching to it while empty starts it. |
+| 🖼️ **Settings you can see** | Behavior, sound, app rule and scratchpad settings act themselves out in a small picture of your desktops. Point at a row to replay it. |
+| 📐 **Any window size** | Up to three columns on a wide window, one column and a menu button on a narrow one. |
 | 🔢 **Tray indicator** | Shows the current desktop number, in sync with Win+Tab and Ctrl+Win+Arrow too. |
 | 🛡️ **Plays nicely** | Claims only the exact combos you bind, so Ctrl+Win / Alt+Win tools (for example Wispr Flow) keep working. Pause or turn off to hand Win+number back to Windows instantly. |
 | 🩺 **Self-healing** | Re-installs its keyboard hook if Windows drops it, recovers after an Explorer restart, logs every decision to `engine.log`. |
@@ -49,19 +51,19 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 ## The app
 
 <p align="center">
-  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page with colorful gradient tabs: current desktop, desktop switcher, quick settings" width="49%">
-  <img src="docs/img/app-setup.png" alt="Hyprdows setup check: conflicting shortcuts with a choice for each" width="49%">
-  <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: duration, slide-through toggle, draggable bezier curve editor and live preview" width="49%">
+  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: current desktop, desktop buttons, quick settings" width="49%">
+  <img src="docs/img/app-setup.png" alt="Hyprdows setup check: conflicting shortcuts drawn as keys, with a choice for each" width="49%">
+  <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: live slide preview above the mode, direction and duration settings" width="49%">
   <img src="docs/img/app-rules.png" alt="Hyprdows Rules page: app rules and scratchpad" width="49%">
 </p>
 
 A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls, system accent colour and light/dark theme.
 
 <p align="center">
-  <img src="docs/img/animation-editor.gif" alt="Live preview in the animation editor: tiles slide 1, 2, 3 along the bezier curve" width="640">
+  <img src="docs/img/setting-pictures.gif" alt="Behavior page: each setting plays a small animation of desktops showing what it does" width="720">
 </p>
 
-<p align="center"><sub>The Animation page previews your curve live with the same easing solver the engine uses. Drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
+<p align="center"><sub>Each picture follows the setting's current value. The Animation page previews your curve with the same easing solver the engine uses: drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
 
 <details>
 <summary><b>More screenshots</b> (Shortcuts, Sound, Desktops, Behavior, General)</summary>
@@ -70,7 +72,7 @@ A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls
   <img src="docs/img/app-shortcuts.png" alt="Shortcuts page with every hotkey rebindable" width="49%">
   <img src="docs/img/app-sound.png" alt="Sound page with four packs, volume, pitch, tick and stereo controls" width="49%">
   <img src="docs/img/app-desktops.png" alt="Desktops page: desktop count, names and launch-on-empty apps" width="49%">
-  <img src="docs/img/app-behavior.png" alt="Behavior page: back-and-forth, smart focus, follow moved windows" width="49%">
+  <img src="docs/img/app-behavior.png" alt="Behavior page: popup, mouse wheel, back-and-forth, smart focus and more, each with a picture" width="49%">
   <img src="docs/img/app-general.png" alt="General page: autostart, theme, diagnostics and about" width="49%">
 </p>
 </details>
