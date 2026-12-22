@@ -59,7 +59,7 @@ public sealed partial class MainWindow : Window
         if (e.SelectedItemContainer?.Tag is not string tag) return;
         Func<Page>? make = tag switch
         {
-            "Home" => () => new HomePage(), "Overview" => () => new OverviewPage(), "Shortcuts" => () => new ShortcutsPage(), "Animation" => () => new AnimationPage(),
+            "Home" => () => new HomePage(), "Overview" => () => new OverviewPage(), "Carousel" => () => new CarouselPage(), "Shortcuts" => () => new ShortcutsPage(), "Animation" => () => new AnimationPage(),
             "Sound" => () => new SoundPage(), "Desktops" => () => new DesktopsPage(), "Behavior" => () => new BehaviorPage(), "Rules" => () => new RulesPage(), "Author" => () => new AuthorPage(), "General" => () => new GeneralPage(), _ => null
         };
         if (make == null) return;

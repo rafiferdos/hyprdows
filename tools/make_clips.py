@@ -193,6 +193,18 @@ def readme():
     gif(os.path.join(img, "transitions.gif"), seq, 200, [0, 4, 8, 14, 29, 40])
 
 ENGINE = os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe")
+def carousels(w, h, frames, only="", light=False):
+    """Alt+Tab over made-up windows: {still-<id>, turn-<id>, car-<id>: pictures}."""
+    with tempfile.TemporaryDirectory() as t:
+        overview(t, w, h, hills(w, h)); o = os.path.join(t, "out"); os.mkdir(o)
+        print(subprocess.run([ENGINE, "--render-carousels", t, o, str(w), str(h), str(frames), only, "light" if light else ""], check=True, capture_output=True, text=True).stdout); r = {}; n = w * h * 4
+        for f in sorted(os.listdir(o)): b = open(os.path.join(o, f), "rb").read(); r[f[:-5]] = [Image.frombytes("RGBA", (w, h), b[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(len(b) // n)]
+        return r
+
+if "--carousels" in sys.argv:  # large pictures of every carousel: --carousels <folder> [light]
+    to = sys.argv[sys.argv.index("--carousels") + 1]; os.makedirs(to, exist_ok=True)
+    for k, v in carousels(1920, 1080, 0, light="light" in sys.argv).items(): v[0].save(os.path.join(to, k + ".png"))
+    sys.exit()
 if "--readme" in sys.argv: readme(); sys.exit()
 if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
     to = sys.argv[sys.argv.index("--overview") + 1]; os.makedirs(to, exist_ok=True)
@@ -234,6 +246,12 @@ with tempfile.TemporaryDirectory() as t:
             for k, im in enumerate(fr): strip.paste(im, (k % COLS * W, k // COLS * H))
             strip.save(os.path.join(out, f[:-5] + ".jpg"), quality=80, optimize=True); fr[FRAMES * 45 // 100].save(os.path.join(out, f[:-5] + ".still.jpg"), quality=88)
             rows.append((f[:-5], [fr[k] for k in (0, 12, 22, 32, 42, 56)]))
+    # Alt+Tab with every carousel: one window on and back again
+    for k, v in carousels(W * 3, H * 3, FRAMES).items():
+        if not k.startswith("car-"): continue
+        fr = [im.resize((W, H), Image.LANCZOS) for im in v]; strip = Image.new("RGB", (W * COLS, H * -(-FRAMES // COLS)))
+        for j, im in enumerate(fr): strip.paste(im, (j % COLS * W, j // COLS * H))
+        strip.save(os.path.join(out, k + ".jpg"), quality=76, optimize=True); fr[0].save(os.path.join(out, k + ".still.jpg"), quality=88)
     if "--sheet" in sys.argv:
         sheet = Image.new("RGB", (W * 6, (H + 4) * len(rows)))
         for y, (name, ims) in enumerate(rows):

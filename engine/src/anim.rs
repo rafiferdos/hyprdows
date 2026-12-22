@@ -500,7 +500,8 @@ pub fn watch(secs: u64) -> std::result::Result<(), String> {
         let lost: u32 = run.windows(2).map(|w| (w[1].1.wrapping_sub(w[0].1) & 255).saturating_sub(1)).sum();
         // the first frame is still the unmoved desktop: a gap after it is a later start, not a stutter
         let worst = gaps.iter().skip(1).cloned().fold(0.0, f32::max); all.push(worst);
-        println!("{} frames on screen, {lost} lost, worst gap {worst:.1} ms, first gaps {:?}", run.len(), gaps.iter().take(10).map(|g| g.round() as i32).collect::<Vec<_>>());
+        let at = gaps.iter().enumerate().skip(1).filter(|(_, g)| **g > 21.0).map(|(i, g)| format!("{g:.0} ms at {:.0}", ms(run[0].0, run[i].0))).collect::<Vec<_>>().join(", ");
+        println!("{} frames on screen, {lost} lost, worst gap {worst:.1} ms, first gaps {:?}{}", run.len(), gaps.iter().take(10).map(|g| g.round() as i32).collect::<Vec<_>>(), if at.is_empty() { String::new() } else { format!(", {at}") });
     }
     all.sort_by(f32::total_cmp);
     if !all.is_empty() { println!("on screen: {} animations, median worst gap {:.1} ms, max {:.1}, over 21 ms: {}", all.len(), all[all.len() / 2], all[all.len() - 1], all.iter().filter(|g| **g > 21.0).count()); }

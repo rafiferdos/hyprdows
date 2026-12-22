@@ -11,7 +11,7 @@ public static class Ui
     /// The sidebar, in order. Each tab has its own icon colour: a deeper one on light backgrounds, a brighter one on dark.
     public static readonly (string Tab, string Glyph, uint Light, uint Dark)[] Tabs =
     {
-        ("Home", "\uE80F", 0x3B5BDB, 0x91A7FF), ("Overview", "\uE7C4", 0x6D28D9, 0xB197FC), ("Shortcuts", "\uE765", 0xC2410C, 0xFFA94D), ("Animation", "\uE768", 0x0F766E, 0x38D9A9),
+        ("Home", "\uE80F", 0x3B5BDB, 0x91A7FF), ("Overview", "\uE7C4", 0x6D28D9, 0xB197FC), ("Carousel", "\uE7AD", 0xB45309, 0xFFD43B), ("Shortcuts", "\uE765", 0xC2410C, 0xFFA94D), ("Animation", "\uE768", 0x0F766E, 0x38D9A9),
         ("Sound", "\uE767", 0xA21CAF, 0xE599F7), ("Desktops", "\uE7F4", 0x0369A1, 0x74C0FC), ("Behavior", "\uE9E9", 0xBE123C, 0xFF8787),
         ("Rules", "\uE71D", 0x3F6212, 0xA9E34B), ("Author", "\uEB51", 0xDB2777, 0xFF8AC4), ("General", "\uE713", 0x475569, 0xCED4DA),
     };

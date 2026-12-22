@@ -77,6 +77,22 @@ const WM_REINSTALL: u32 = WM_APP + 10;
 const WM_UNHOOK: u32 = WM_APP + 11;
 const WM_SILENT_UNHOOK: u32 = WM_APP + 12;
 
+/// Alt+Tab belongs to Hyprdows. `ALT_SINCE` is when it started, 0 = not in use: the hook sets it at the first Tab, and ends it
+/// when Alt goes up. All of it is lock-free, like everything the hook touches.
+pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
+pub static SKIP_FULLSCREEN: AtomicBool = AtomicBool::new(true);
+static ALT_SINCE: AtomicU64 = AtomicU64::new(0);
+static ALT_DOWN: AtomicBool = AtomicBool::new(false);
+static TAB_LAST: AtomicU64 = AtomicU64::new(0);
+/// the self-test holds a key that is not there
+pub static ALT_FAKE: AtomicBool = AtomicBool::new(false);
+/// Tab held down goes on by itself, at a pace that can be followed
+const TAB_REPEAT_MS: u64 = 170;
+
+/// Alt is still down since Alt+Tab. If its key-up was lost, the state of the keyboard decides.
+pub fn alt_held() -> bool { let s = ALT_SINCE.load(Ordering::SeqCst); ALT_FAKE.load(Ordering::SeqCst) || s != 0 && (async_down(0x12) || now_ms().saturating_sub(s) <= BURST_MS) }
+pub fn alt_done() { ALT_SINCE.store(0, Ordering::SeqCst); }
+
 fn now_ms() -> u64 { unsafe { GetTickCount64() } }
 fn async_down(vk: u32) -> bool { unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 } }
 fn active() -> bool { ENGINE_ON.load(Ordering::Relaxed) && !worker::PAUSED.load(Ordering::Relaxed) }
@@ -99,7 +115,9 @@ pub fn load_bindings(c: &Config) {
 
 /// Inject an unassigned key while Win is held so releasing Win does not open the Start menu.
 fn mask_start() {
-    if MASKED.swap(true, Ordering::SeqCst) { return; }
+    if !MASKED.swap(true, Ordering::SeqCst) { mask(); }
+}
+fn mask() {
     let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
     unsafe { SendInput(&[k(KEYBD_EVENT_FLAGS(0)), k(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32); }
 }
@@ -122,13 +140,29 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let is_down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
             let vk = k.vkCode;
             if vk < 256 { TRACK[vk as usize].store(if is_down { now } else { 0 }, Ordering::Relaxed); }
+            if matches!(vk, 0xA4 | 0xA5 | 0x12) {
+                // left Alt goes down: Alt+Tab may follow, so look at the screen now
+                if is_down { if !ALT_DOWN.swap(true, Ordering::Relaxed) && vk != 0xA5 && ALT_TAB.load(Ordering::Relaxed) && active() { worker::send(Cmd::Warm); } }
+                else { ALT_DOWN.store(false, Ordering::Relaxed); alt_done(); }
+            }
             if vk == 0x5B || vk == 0x5C {
                 if is_down { if !WIN_DOWN.swap(true, Ordering::Relaxed) { MASKED.store(false, Ordering::Relaxed); if active() { worker::send(Cmd::Warm); if WHEEL.load(Ordering::Relaxed) { post(WM_WHEEL_ON); } } } } else { WIN_DOWN.store(false, Ordering::Relaxed); post(WM_WHEEL_OFF); }
             } else if is_down {
                 if active() && !is_modifier(vk) {
                     if let Ok(mut held) = HELD.try_lock() {
-                        if held.is_repeat(vk, now) { return LRESULT(1); } // auto-repeat of a press we already handled
+                        let repeat = held.is_repeat(vk, now);
                         let (mods, burst) = resolve_mods(&async_down, &|v| TRACK[(v & 255) as usize].load(Ordering::Relaxed), now);
+                        let since = ALT_SINCE.load(Ordering::SeqCst);
+                        if vk == 0x09 && ALT_TAB.load(Ordering::Relaxed) && mods & !MOD_SHIFT == MOD_ALT && (since != 0 || crate::overview::is_open() || !(SKIP_FULLSCREEN.load(Ordering::Relaxed) && worker::is_fullscreen())) {
+                            if repeat && now.saturating_sub(TAB_LAST.load(Ordering::Relaxed)) < TAB_REPEAT_MS { return LRESULT(1); }
+                            TAB_LAST.store(now, Ordering::Relaxed); if !repeat { held.add(vk, now); } drop(held);
+                            // the program in front must not take the lone Alt for a call to its menu
+                            if since == 0 { ALT_SINCE.store(now, Ordering::SeqCst); mask(); }
+                            worker::send(Cmd::AltTab(if mods & MOD_SHIFT != 0 { -1 } else { 1 }, if since == 0 { now } else { since })); return LRESULT(1);
+                        }
+                        if repeat { return LRESULT(1); } // auto-repeat of a press we already handled
+                        // Esc, Enter and the arrows steer it: with Alt down Windows would take them for something else
+                        if since != 0 && matches!(vk, 0x0D | 0x1B | 0x25..=0x28) && mods & MOD_ALT != 0 { held.add(vk, now); drop(held); worker::send(Cmd::AltKey(vk)); return LRESULT(1); }
                         let hit = BINDINGS.try_lock().ok().and_then(|b| b.iter().find(|b| b.vk == vk && b.mods == mods).map(|b| b.cmd.clone()));
                         if mods & MOD_WIN != 0 && vk != 0xE8 { config::log(&format!("hook: vk={vk:#04x} mods={mods:#x}{} -> {}", if burst != 0 { format!(" (burst {burst:#x})") } else { String::new() }, hit.as_ref().map_or("no binding".to_string(), |c| format!("{c:?}")))); }
                         if let Some(c) = hit { held.add(vk, now); drop(held); mask_start(); worker::send(c); return LRESULT(1); }

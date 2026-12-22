@@ -1,0 +1,15 @@
+[
+  {"id": "ring", "name": "Ring", "group": "Classic", "desc": "Windows stand in a circle around you.", "sound": "", "pitch": 0},
+  {"id": "covers", "name": "Covers", "group": "Classic", "desc": "One flat in front, the rest leaning at both sides.", "sound": "switch", "pitch": 0},
+  {"id": "tunnel", "name": "Time Tunnel", "group": "Classic", "desc": "A queue into the distance. The front one flies past you.", "sound": "air", "pitch": -2},
+  {"id": "fan", "name": "Card Fan", "group": "Classic", "desc": "A hand of cards. The chosen one jumps up.", "sound": "paper", "pitch": 4},
+  {"id": "deck", "name": "Deck", "group": "Classic", "desc": "A pile. The top card is thrown to the bottom.", "sound": "paper", "pitch": -2},
+  {"id": "helix", "name": "Helix", "group": "Space", "desc": "A spiral staircase around a column of light.", "sound": "glass", "pitch": 0},
+  {"id": "globe", "name": "Globe", "group": "Space", "desc": "Windows circle a planet.", "sound": "deep", "pitch": 3},
+  {"id": "vortex", "name": "Vortex", "group": "Space", "desc": "They spiral out of a black hole.", "sound": "deep", "pitch": -5},
+  {"id": "constellation", "name": "Constellation", "group": "Space", "desc": "Scattered among stars. The camera flies from one to the next.", "sound": "notes", "pitch": 5},
+  {"id": "ferris", "name": "Ferris Wheel", "group": "Places", "desc": "A big wheel that turns from bottom to top.", "sound": "droplet", "pitch": 0},
+  {"id": "panorama", "name": "Panorama", "group": "Places", "desc": "You stand inside a curved wall of windows.", "sound": "pebble", "pitch": 0},
+  {"id": "gallery", "name": "Gallery", "group": "Places", "desc": "A corridor with windows on both walls.", "sound": "wood", "pitch": -4},
+  {"id": "domino", "name": "Domino", "group": "Places", "desc": "A standing row. The front one tips over.", "sound": "wood", "pitch": 5}
+]

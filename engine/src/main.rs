@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod anim;
 mod audio;
+mod carousel;
 mod config;
 mod conflicts;
 mod curves;
@@ -121,6 +122,8 @@ unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
 unsafe extern "system" fn on_window(_: HWINEVENTHOOK, _: u32, h: HWND, id_object: i32, id_child: i32, _: u32, _: u32) {
     if id_object == 0 && id_child == 0 && worker::HAS_RULES.load(Ordering::Relaxed) && GetAncestor(h, GA_ROOT) == h { worker::send(Cmd::Place(h.0 as isize)); }
 }
+
+unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) { if !h.0.is_null() { worker::came_to_front(h); } }
 
 // ---------- self test ----------
 fn selftest() -> i32 {
@@ -258,6 +261,33 @@ fn selftest() -> i32 {
         w.overview().unwrap(); let _ = t.join(); w.go_exact(to).unwrap(); w.go_exact(start).unwrap();
         check("Alt+F4 closes the overview, not its window", IsWindow(Some(h)).as_bool() && w.last_overview.clean && w.last_stats.frames > 3, String::new());
         w.new_animator(); w.go_exact(to).unwrap(); check("the taskbar stands still after a new start of the animator too", w.overlay().is_some_and(|o| o.1), String::new()); w.go_exact(start).unwrap();
+        // Alt+Tab
+        let (tx, rx) = mpsc::channel(); worker::init_tx(tx); w.listen(rx); w.cfg.carousel.alt_tab = true; w.apply_settings();
+        let use_ = |v: &[HWND]| { for &h in v { worker::bring(h.0 as isize); let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } } };
+        use_(&[wins[0], wins[4]]); pump(150); let t = std::time::Instant::now(); w.handle(Cmd::AltTab(1, 1)); let ms = t.elapsed().as_millis(); pump(100); let first = GetForegroundWindow();
+        w.handle(Cmd::AltTab(1, 2)); pump(100);
+        check("a quick Alt+Tab goes to the last window, and back", first == wins[0] && GetForegroundWindow() == wins[4], format!("there after {ms} ms"));
+        let there = w.vd.window_desktop(wins[1]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap();
+        worker::came_to_front(wins[1]); worker::came_to_front(wins[4]); w.handle(Cmd::AltTab(1, 3)); pump(150);
+        check("a quick Alt+Tab goes to another workspace", GetForegroundWindow() == wins[1] && w.vd.current().unwrap() == there && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150);
+        // hold Alt, and what is pressed meanwhile: ms after the first Tab
+        let hold = |w: &mut worker::Worker, keys: Vec<(u64, Cmd)>, until: u64| {
+            input::ALT_FAKE.store(true, Ordering::SeqCst); worker::send(Cmd::Warm);
+            let t = std::thread::spawn(move || { let mut at = 0; for (ms, c) in keys { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; worker::send(c); } std::thread::sleep(std::time::Duration::from_millis(until - at)); input::ALT_FAKE.store(false, Ordering::SeqCst); });
+            w.handle(Cmd::AltTab(1, 9)); let _ = t.join(); pump(200); w.last_overview
+        };
+        let order = |v: &[HWND]| for &h in v.iter().rev() { worker::came_to_front(h); };
+        worker::RECENT.lock().unwrap().clear(); use_(&[wins[4]]); pump(100); order(&[wins[4], wins[0], wins[1], wins[2], wins[5]]);
+        let r = hold(&mut w, vec![(700, Cmd::AltTab(1, 9)), (1100, Cmd::AltTab(1, 9)), (1500, Cmd::AltTab(-1, 9))], 2000); let there = w.vd.window_desktop(wins[1]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap();
+        check("Alt held: Tab, Tab, Tab, Shift+Tab, let go", GetForegroundWindow() == wins[1] && w.vd.current().unwrap() == there && r.clean && r.windows == 16 && !w.overlay_up(), format!("worst gap turning {:.1} ms, shown after {:.0} ms", r.ring_gap, r.first_ms)); w.go_exact(start).unwrap();
+        use_(&[wins[4]]); pump(100); let r = hold(&mut w, vec![(600, Cmd::AltKey(0x1B))], 1500);
+        check("Esc while Alt is held stays here", GetForegroundWindow() == wins[4] && w.vd.current().unwrap() == start && r.clean && !w.overlay_up(), String::new());
+        for ms in [100, 130, 200, 300] { use_(&[wins[0], wins[4]]); pump(100); let r = hold(&mut w, vec![], ms); check(&format!("Alt let go after {ms} ms"), GetForegroundWindow() == wins[0] && r.clean && !w.overlay_up(), String::new()); }
+        // the window that would be next is closed by its program
+        worker::RECENT.lock().unwrap().clear(); use_(&[wins[4]]); pump(100); order(&[wins[4], wins[8], wins[0]]); let dying = wins[8].0 as isize;
+        let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(700)); let _ = PostMessageW(Some(HWND(dying as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); });
+        let r = hold(&mut w, vec![], 1600); let _ = t.join(); check("a window that closes meanwhile makes room for the next one", !IsWindow(Some(wins[8])).as_bool() && GetForegroundWindow() == wins[0] && r.clean, String::new());
+        w.cfg.carousel.all_workspaces = false; use_(&[wins[4]]); pump(100); let r = hold(&mut w, vec![], 700); check("only this workspace, if wanted", r.windows < 6 && w.vd.current().unwrap() == start, format!("{} windows", r.windows));
         let (_, seen) = on_screen(&mut w, 9, |w| for i in 0..4 { play(w, vec![(1000, if i % 2 == 0 { Key(0x1B) } else { digit })]); });
         check("overview is smooth with 16 windows", seen < 2.5 * frame_ms, format!("worst gap on screen {seen:.1} ms at {hz} Hz"));
         w.go_exact(start).unwrap();
@@ -313,6 +343,29 @@ fn bench_overview(n: usize, animation: String, layout: String) -> i32 {
     println!("{out}"); 0
 }
 
+/// `--bench-alttab [id]`: Alt+Tab with 16 windows of our own on all desktops, for each carousel or for one: open, three windows on, let go.
+fn bench_alttab(only: String) -> i32 {
+    unsafe {
+        std::env::set_var("HYPRDOWS_OVERVIEW_ONLY", "hyprdows ov"); let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.carousel.alt_tab = true;
+        let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } }; let start = w.vd.current().unwrap(); let n = w.vd.count().unwrap();
+        let wins: Vec<HWND> = (0..16).map(|i| CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), &HSTRING::from(format!("hyprdows ov {i}")), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60 + (i % 5) * 130, 60 + (i % 5) * 60, 1000 + (i % 3) * 100, 700, None, None, None, None).unwrap()).collect();
+        let pump = |ms: u64| { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < ms as u128 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(5)); } };
+        pump(300); for (i, &h) in wins.iter().enumerate() { let _ = w.vd.move_window(h, (start + i % n) % n); } pump(300);
+        let (tx, rx) = mpsc::channel(); worker::init_tx(tx); w.listen(rx); let mut bad = 0;
+        let run = |w: &mut worker::Worker| { input::ALT_FAKE.store(true, Ordering::SeqCst); let t = std::thread::spawn(|| { for _ in 0..3 { std::thread::sleep(std::time::Duration::from_millis(550)); worker::send(Cmd::AltTab(1, 9)); } std::thread::sleep(std::time::Duration::from_millis(900)); input::ALT_FAKE.store(false, Ordering::SeqCst); }); w.handle(Cmd::Warm); w.handle(Cmd::AltTab(1, 9)); let _ = t.join(); pump(100); };
+        run(&mut w); let _ = w.go_exact(start); // pictures of all windows are there from now on, as in daily use
+        for p in carousel::presets().iter().filter(|p| only.is_empty() || p.id == only) {
+            w.cfg.carousel.style = p.id.clone(); let (out, worst) = on_screen(&mut w, 4, |w| run(w)); let r = w.last_overview; let sum = |k: usize| out.lines().filter(|l| l.contains(" lost,")).filter_map(|l| l.split_whitespace().nth(k)?.parse::<u32>().ok()).sum::<u32>();
+            if !only.is_empty() { println!("{out}"); }
+            // "32 ms at 2449": Alt is let go 2550 ms after the key, about 100 ms before that the first frame was seen
+            let late: Vec<(f32, f32)> = out.split(", ").filter_map(|x| { let (g, t) = x.trim().split_once(" ms at ")?; Some((g.parse().ok()?, t.split_whitespace().next()?.parse().ok()?)) }).collect();
+            let turning = late.iter().filter(|x| x.1 < 2350.0).map(|x| x.0).fold(0.0, f32::max); let release = late.iter().filter(|x| x.1 >= 2350.0).map(|x| x.0).fold(0.0, f32::max); let _ = worst;
+            if turning > 21.0 { bad += 1; } println!("{:<14} opening and turning: {}, letting go: {}, {} of {} frames lost, GPU {:.1} ms, shown after {:.0} ms", p.id, if turning > 0.0 { format!("worst gap {turning:.0} ms") } else { "no gap over 21 ms".into() }, if release > 0.0 { format!("{release:.0} ms") } else { "smooth".into() }, sum(4), sum(0) + sum(4), r.gpu_ms.unwrap_or(0.0), r.first_ms); let _ = w.go_exact(start);
+        }
+        for h in wins { let _ = DestroyWindow(h); } println!("{bad} with a gap over two refreshes while opening or turning"); 0
+    }
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|i| config::log(&format!("PANIC: {i}"))));
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
@@ -329,7 +382,11 @@ fn main() {
     }
     if let Some(i) = std::env::args().position(|a| a == "--render-overview") {
         let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
-        std::process::exit(match scene::render(a(1).as_ref(), a(2).as_ref(), n(3, 1920), n(4, 1080), n(5, 0)) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+        std::process::exit(match scene::render(a(1).as_ref(), a(2).as_ref(), n(3, 1920), n(4, 1080), n(5, 0), None, false) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--render-carousels") {
+        let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
+        std::process::exit(match scene::render(a(1).as_ref(), a(2).as_ref(), n(3, 1920), n(4, 1080), n(5, 0), Some(&a(6)), a(7) == "light") { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
     }
     if let Some(i) = std::env::args().position(|a| a == "--render-clips") {
         let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
@@ -343,6 +400,7 @@ fn main() {
         let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default();
         std::process::exit(bench_overview(a(1).parse().unwrap_or(6), a(2), a(3)));
     }
+    if let Some(i) = std::env::args().position(|a| a == "--bench-alttab") { std::process::exit(bench_alttab(std::env::args().nth(i + 1).unwrap_or_default())); }
     if let Some(i) = std::env::args().position(|a| a == "--bench") {
         let arg = |k: usize, d: u64| std::env::args().nth(i + k).and_then(|v| v.parse().ok()).unwrap_or(d);
         std::process::exit(bench(arg(1, 10) as usize, arg(2, 700), std::env::args().nth(i + 3).unwrap_or_default()));
@@ -386,6 +444,7 @@ fn main() {
         osd::create();
         // new and newly revealed windows, for the app rules (delivered to this thread's message loop)
         for ev in [EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED] { SetWinEventHook(ev, ev, None, Some(on_window), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); }
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         // config file watcher: reload bindings when the app saves
         std::thread::spawn(|| { let mut last = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();
             loop { std::thread::sleep(std::time::Duration::from_millis(500)); let m = std::fs::metadata(config::path()).and_then(|m| m.modified()).ok();

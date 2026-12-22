@@ -15,11 +15,16 @@ public sealed record CurvePreset(string Id, string Name, string Desc, int Ms, fl
 /// A transition. Curve and Ms are what it looks best with; Pass: it flies through the desktops in between. Past: an overshoot can be seen.
 public sealed record StylePreset(string Id, string Name, string Group, string Desc, bool Pass, string Curve, int Ms, bool Past);
 
+/// How the windows of a workspace, or of Alt+Tab, are arranged.
+public sealed record CarouselPreset(string Id, string Name, string Group, string Desc);
+
 /// The presets shared with the engine (engine/presets/*.json, embedded in both), and the motion they produce.
 public static class Presets
 {
     public static readonly CurvePreset[] Curves = Load<CurvePreset>("curves.json");
     public static readonly StylePreset[] Styles = Load<StylePreset>("styles.json");
+
+    public static readonly CarouselPreset[] Carousels = Load<CarouselPreset>("carousels.json");
 
     static T[] Load<T>(string name)
     {
@@ -28,6 +33,7 @@ public static class Presets
     }
 
     public static StylePreset Style(string id) => Styles.FirstOrDefault(s => s.Id == id) ?? Styles[0];
+    public static CarouselPreset Carousel(string id) => Carousels.FirstOrDefault(c => c.Id == id) ?? Carousels[0];
     public static CurvePreset? Curve(string id) => Curves.FirstOrDefault(c => c.Id == id);
 
     /// Same rule as the engine: 2.2 and older only stored the bezier.

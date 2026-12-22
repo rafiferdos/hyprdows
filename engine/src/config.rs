@@ -56,6 +56,28 @@ impl Default for OverviewCfg {
     fn default() -> Self { Self { layout: "orbit".into(), animation: "zoom".into(), duration_ms: 420, curve: "hyprland".into(), live: true } }
 }
 
+/// The ring of windows: with Win+Tab twice, and with Alt+Tab if wanted.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct CarouselCfg {
+    /// preset from presets/carousels.json
+    pub style: String,
+    /// Alt+Tab opens it instead of Windows' own switcher
+    pub alt_tab: bool,
+    /// Alt+Tab shows the windows of every workspace; false = only of the current one
+    pub all_workspaces: bool,
+    /// 0.5-2
+    pub speed: f32,
+    /// how far it reaches into the distance, 0.3-1.6
+    pub depth: f32,
+    pub reflections: bool,
+    /// every carousel has its own sound; false = the chosen sound pack
+    pub own_sound: bool,
+}
+impl Default for CarouselCfg {
+    fn default() -> Self { Self { style: "ring".into(), alt_tab: false, all_workspaces: true, speed: 1.0, depth: 1.0, reflections: true, own_sound: true } }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Shortcut {
     /// goto:N | move:N | last | pin | next | prev | scratch | scratch_set | overview
@@ -71,6 +93,7 @@ pub struct Config {
     /// "windows" (as Windows does it) or "hyprland" (every app stays on the taskbar, which stands still; own overview)
     pub workspace_style: String,
     pub overview: OverviewCfg,
+    pub carousel: CarouselCfg,
     pub desktops: u32,
     pub back_and_forth: bool,
     pub smart_focus: bool,
@@ -125,7 +148,7 @@ pub fn rule_for(rules: &HashMap<String, u32>, exe: &str) -> Option<usize> {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            engine_enabled: true, workspace_style: "windows".into(), overview: OverviewCfg::default(), desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
+            engine_enabled: true, workspace_style: "windows".into(), overview: OverviewCfg::default(), carousel: CarouselCfg::default(), desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
             create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false, popup: false, wheel: true, rules: HashMap::new(),
             animation: AnimCfg::default(), sound: SoundCfg::default(),
             shortcuts: default_shortcuts(9), launch: HashMap::new(),
@@ -156,6 +179,8 @@ pub fn path() -> PathBuf { dir().join("config.json") }
 
 impl Config {
     pub fn hyprland(&self) -> bool { self.workspace_style == "hyprland" }
+    /// Something that draws windows is in use: the overview or Alt+Tab.
+    pub fn draws_windows(&self) -> bool { self.hyprland() || self.carousel.alt_tab }
     /// The shortcuts that are in use with the current settings.
     pub fn active_shortcuts(&self) -> impl Iterator<Item = &Shortcut> {
         self.shortcuts.iter().filter(|s| match s.action.split_once(':') { Some((_, n)) => n.parse::<u32>().is_ok_and(|n| n <= self.desktops), None => s.action != "overview" || self.hyprland() })
@@ -176,6 +201,7 @@ impl Config {
         c.desktops = c.desktops.clamp(1, 9);
         c.animation.duration_ms = c.animation.duration_ms.clamp(40, 3000);
         c.overview.duration_ms = c.overview.duration_ms.clamp(40, 3000);
+        c.carousel.speed = c.carousel.speed.clamp(0.5, 2.0); c.carousel.depth = c.carousel.depth.clamp(0.3, 1.6);
         if c.animation.curve.is_empty() { c.animation.curve = crate::curves::preset_of(c.animation.bezier).into(); }
         c.sound.volume = c.sound.volume.clamp(0.0, 1.0);
         fill_shortcuts(&mut c.shortcuts, c.desktops);

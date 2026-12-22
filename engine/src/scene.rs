@@ -1,6 +1,7 @@
 //! What the overview shows: where every workspace and window is at any moment, what is under the pointer, and how it is
 //! painted. Knows nothing about real windows, so it is also drawn off-screen (`--render-overview`, tests).
-use crate::config::AnimCfg;
+use crate::carousel::{self, Glide, Pose, Spot};
+use crate::config::{AnimCfg, CarouselCfg};
 use crate::curves::ease;
 use crate::fx::{self, Tex, Timer};
 use std::collections::HashMap;
@@ -66,36 +67,6 @@ impl Spring {
         if !moving { self.x = self.to; self.v = [0.0; 3]; }
         moving
     }
-}
-
-/// The same for one number, `w` = how quickly.
-#[derive(Clone, Copy, Default)]
-struct Glide { x: f32, v: f32, to: f32 }
-impl Glide {
-    fn at(x: f32) -> Glide { Glide { x, v: 0.0, to: x } }
-    fn step(&mut self, dt: f32, w: f32) -> bool {
-        let k = (-w * dt).exp(); let d = self.x - self.to; let c = self.v + w * d;
-        self.x = self.to + (d + c * dt) * k; self.v = (self.v - w * c * dt) * k;
-        if (self.x - self.to).abs() < 0.0005 && self.v.abs() < 0.005 { (self.x, self.v) = (self.to, 0.0); return false; } true
-    }
-}
-
-/// A window in space. The screen is the plane z = 0, where one unit is one pixel; further away is larger z.
-#[derive(Clone, Copy, Debug)]
-struct Pose { x: f32, y: f32, z: f32, yaw: f32, pitch: f32, w: f32, h: f32 }
-impl Pose {
-    fn flat(r: Rect) -> Pose { Pose { x: r[0] + r[2] / 2.0, y: r[1] + r[3] / 2.0, z: 0.0, yaw: 0.0, pitch: 0.0, w: r[2], h: r[3] } }
-    fn mix(a: Pose, b: Pose, t: f32) -> Pose { Pose { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: mix(a.z, b.z, t), yaw: mix(a.yaw, b.yaw, t), pitch: mix(a.pitch, b.pitch, t), w: mix(a.w, b.w, t), h: mix(a.h, b.h, t) } }
-}
-
-/// Angle on the ring of a window `d` places away from the front one, of `n`. Few windows sit side by side; from four on the
-/// ring is closed and the last one is next to the first. With many, the front ones keep their distance and the back is crowded.
-fn angle(d: f32, n: usize) -> f32 {
-    use std::f32::consts::PI;
-    if n <= 3 { return (d * 0.95).clamp(-2.2, 2.2); }
-    let n = n as f32; let d = d - (d / n).round() * n; let t = (2.0 * d / n).abs().min(1.0);
-    let p = (0.75f32.ln() / (1.0 - 2.0 / n).ln()).max(1.0); // the neighbours are at least 45 degrees away
-    d.signum() * PI * (1.0 - (1.0 - t).powf(p))
 }
 
 pub struct Win {
@@ -170,6 +141,11 @@ pub struct Scene {
     deep: bool,
     /// a hand on the ring: pointer x and turn when it was grabbed, last x and speed
     spin: Option<(f32, f32, f32, f32)>,
+    /// opened with Alt+Tab: the windows of all workspaces are on the ring, last used first, and there is nothing outside it
+    pub switcher: bool,
+    pub car: CarouselCfg, style: usize,
+    /// how far the scenery and the captions were in when closing began
+    dim0: f32, detail0: f32,
 }
 
 const NEAR: f32 = 0.4;
@@ -178,8 +154,33 @@ impl Scene {
     pub fn new(w: f32, h: f32, dpi: f32, layout: &str, kind: &str, cfg: AnimCfg, names: Vec<String>, cur: usize) -> Scene {
         let tiles = places(layout, names.len(), cur).into_iter().map(Spring::at).collect(); let turns = vec![Glide::default(); names.len()];
         Scene { w, h, dpi, layout: layout.into(), kind: kind.into(), cfg, names, wins: vec![], cur, sel: cur, query: String::new(), phase: Phase::Opening, e: 0.0, raw: 0.0, focus: cur, tiles, base: vec![], group0: 1.0, snap0: 0.0,
-            snap: None, old: None, hover_tile: None, hover_win: None, foc: None, press: None, drag: None, grab: [0.0; 2], mouse: [-1.0; 2], wheel: 0, rest: None, awake: false, inside: false, cam: Spring::at([0.5, 0.5, 1.0]), turns, near: Glide::at(NEAR), lean: Default::default(), deep: false, spin: None }
+            snap: None, old: None, hover_tile: None, hover_win: None, foc: None, press: None, drag: None, grab: [0.0; 2], mouse: [-1.0; 2], wheel: 0, rest: None, awake: false, inside: false, cam: Spring::at([0.5, 0.5, 1.0]), turns, near: Glide::at(NEAR), lean: Default::default(), deep: false, spin: None, switcher: false, car: CarouselCfg::default(), style: 0, dim0: 1.0, detail0: 1.0 }
     }
+    pub fn set_carousel(&mut self, c: &CarouselCfg) { self.car = c.clone(); self.style = carousel::index(&c.style); }
+    /// Night scenery, however light the theme is.
+    fn night(&self) -> bool { carousel::dark(self.style) }
+    /// Start on the ring, with the window that was in use in front, and move on from there by `steps`.
+    pub fn enter(&mut self, base: isize, steps: isize) {
+        self.switcher = true; self.inside = true; self.cam = Spring::at(self.tiles[self.sel].to);
+        let n = self.wins.len(); if n == 0 { return; } let to = base + steps;
+        self.turns[self.sel] = Glide { x: base.max(0) as f32, v: 0.0, to: if carousel::closed(self.style, n) { to as f32 } else { to.rem_euclid(n as isize) as f32 } };
+    }
+    /// A window was closed while it was on show.
+    pub fn gone(&mut self, hwnd: isize) {
+        let Some(i) = self.wins.iter().position(|w| w.hwnd == hwnd) else { return };
+        for d in 0..self.turns.len() {
+            let v = self.ring(d); let Some(k) = v.iter().position(|&j| j == i) else { continue }; let n = v.len() as isize - 1; let t = &mut self.turns[d];
+            let front = (t.to.round() as isize).rem_euclid(n + 1); let to = if n == 0 { 0 } else { (front - (k as isize != front && (k as isize) < front) as isize).rem_euclid(n) } as f32;
+            *t = Glide { x: to + t.x - t.to, v: t.v, to };
+        }
+        self.wins.remove(i); (self.hover_win, self.foc, self.press, self.drag, self.spin) = (None, None, None, None, None);
+    }
+    /// Go to this window, wherever it is.
+    fn pick(&self, i: usize) -> Act { Act::Pick(self.wins[i].desk.unwrap_or(self.sel), Some(i)) }
+    pub fn pick_front(&self) -> Act { self.front().map_or(Act::Cancel, |i| self.pick(i)) }
+    fn dim(&self) -> f32 { match self.phase { Phase::Opening => step(0.0, 0.6, self.e), Phase::Open => 1.0, Phase::Closing => self.dim0 * self.e.clamp(0.0, 1.0) } }
+    fn detail(&self) -> f32 { let d = step(0.45, 0.95, self.e); if self.phase == Phase::Closing { d * self.detail0 } else { d } }
+
     fn grouped(&self) -> bool { !self.deep && matches!(self.kind.as_str(), "float" | "fade") }
 
     /// Set the time of opening or closing (0..1).
@@ -190,7 +191,8 @@ impl Scene {
 
     /// Turn around and grow `to` into the whole screen, from wherever everything is.
     pub fn close(&mut self, to: usize) {
-        self.deep = self.wins.iter().any(|w| w.ring.x > 0.02);
+        (self.dim0, self.detail0) = (self.dim(), self.detail());
+        self.deep = self.switcher || self.wins.iter().any(|w| w.ring.x > 0.02);
         self.base = self.rects(); self.group0 = self.group();
         let shown = self.snap_alpha();
         self.snap0 = if to == self.focus { shown } else { 0.0 };
@@ -255,7 +257,7 @@ impl Scene {
     }
 
     // ---- the ring ----
-    fn ring(&self, desk: usize) -> Vec<usize> { self.on(desk).collect() }
+    fn ring(&self, desk: usize) -> Vec<usize> { if self.switcher { (0..self.wins.len()).collect() } else { self.on(desk).collect() } }
     /// The window in front.
     pub fn front(&self) -> Option<usize> { let v = self.ring(self.sel); let n = v.len() as isize; (n > 0).then(|| v[(self.turns[self.sel].to.round() as isize).rem_euclid(n) as usize]) }
     /// Its share of the way from its place in the workspace to the ring.
@@ -264,16 +266,14 @@ impl Scene {
         let w = &self.wins[i]; let a = if let Some(t) = &w.pic { let (x, y) = t.size(); x as f32 / y.max(1) as f32 } else if w.small { 1.6 } else { w.at[2] * self.w / (w.at[3] * self.h).max(1.0) };
         a.clamp(0.4, 3.0)
     }
-    /// Pose of window `i`, the `k`th of `n` on `desk`, whose tile is at `tile`.
-    fn pose(&self, i: usize, k: usize, n: usize, desk: usize, tile: Rect) -> Pose {
-        let flat = Pose::flat(self.window(i, desk, tile)); let up = self.lifted(i); if up <= 0.0 { return flat; }
-        let turn = &self.turns[desk]; let near = self.near.x.clamp(-0.3, 1.3); let (w, h) = (self.w, self.h);
-        let th = angle(k as f32 - turn.x, n); let a = self.aspect(i);
-        let hh = (w * mix(0.46, 0.80, near) / a).min(h * mix(0.50, 0.80, near)); let z = (1.0 - th.cos()) * w * 0.55;
-        let ring = Pose { x: w / 2.0 + th.sin() * w * mix(0.47, 0.62, near), y: h * 0.47 - z * mix(0.27, 0.07, near), z,
-            yaw: th.sin() * 0.85 + (turn.v * 0.05).clamp(-0.4, 0.4) + self.lean[0].x * 0.07, pitch: self.lean[1].x * 0.05, w: hh * a, h: hh };
+    /// Window `i`, the `k`th of `n` on the ring of `desk`, somewhere between its workspace and its place there.
+    fn pose(&self, i: usize, k: usize, n: usize, desk: usize, rects: &[(Rect, f32)]) -> Spot {
+        let own = if self.switcher { self.wins[i].desk.unwrap_or(desk) } else { desk }; let flat = Pose::flat(self.window(i, own, rects[own].0)); let up = self.lifted(i);
+        let turn = &self.turns[desk]; let v = carousel::View { w: self.w, h: self.h, near: self.near.x.clamp(-0.3, 1.3), lean: [self.lean[0].x, self.lean[1].x], depth: self.car.depth, speed: turn.v };
+        let s = carousel::spot(self.style, k, n, turn.x, self.aspect(i), &v);
         // out of its place in a small arc towards the viewer
-        let mut p = Pose::mix(flat, ring, up); p.z -= (up * (1.0 - up)).max(0.0) * 0.5 * w * 0.35; p
+        let mut p = Pose::mix(flat, s.p, up); p.z -= (up * (1.0 - up)).max(0.0) * 0.5 * self.w * 0.35;
+        Spot { p, alpha: mix(1.0, s.alpha, up.clamp(0.0, 1.0)), front: s.front * up.clamp(0.0, 1.0) }
     }
     /// The rows of the matrix from a point of the window's plane (its centre is 0, 0) to the screen; `floor`: mirrored there.
     fn project(&self, p: &Pose, floor: Option<f32>) -> [[f32; 4]; 3] {
@@ -282,22 +282,27 @@ impl Scene {
         let (y0, y1) = match floor { Some(g) => (2.0 * g - p.y, -cp), None => (p.y, cp) };
         let d = [sy / f, sp / f, 1.0 + p.z / f]; // distance, 1 on the screen
         let x = [cy + ex * d[0], ex * d[1], p.x - ex + ex * d[2]]; let y = [ey * d[0], y1 + ey * d[1], y0 - ey + ey * d[2]];
+        // rolled in its own plane first
+        let (sr, cr) = p.roll.sin_cos(); let [x, y, d] = [x, y, d].map(|v| [v[0] * cr + v[1] * sr, v[1] * cr - v[0] * sr, v[2]]);
         [std::array::from_fn(|i| if i < 3 { x[i] * 2.0 / self.w - d[i] } else { 0.0 }), std::array::from_fn(|i| if i < 3 { d[i] - y[i] * 2.0 / self.h } else { 0.0 }), [d[0], d[1], d[2], 0.0]]
     }
+    /// The same screen seen straight on.
+    fn flat_view(s: &Scene) -> Scene { Scene::new(s.w, s.h, s.dpi, "grid", "zoom", AnimCfg::default(), vec![String::new()], 0) }
     /// The corners on the screen.
     fn corners(&self, p: &Pose) -> [[f32; 2]; 4] {
         let m = self.project(p, None);
         [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, b)| { let q = [a * p.w, b * p.h, 1.0]; let at = |r: [f32; 4]| r[0] * q[0] + r[1] * q[1] + r[2]; let w = at(m[2]).max(0.01); [(at(m[0]) / w + 1.0) / 2.0 * self.w, (1.0 - at(m[1]) / w) / 2.0 * self.h] })
     }
     /// Windows of a workspace that are on the ring or on their way, the furthest first.
-    fn lifted_poses(&self, desk: usize, tile: Rect) -> Vec<(usize, Pose, f32)> {
+    fn lifted_poses(&self, desk: usize, rects: &[(Rect, f32)]) -> Vec<(usize, Spot)> {
+        if self.switcher && desk != self.sel { return vec![]; }
         let v = self.ring(desk); let n = v.len();
-        let mut p: Vec<_> = v.iter().enumerate().filter(|(_, &i)| self.lifted(i) > 0.0 && (self.wins[i].desk.is_some() || desk == self.sel)).map(|(k, &i)| (i, self.pose(i, k, n, desk, tile), angle(k as f32 - self.turns[desk].x, n))).collect();
-        p.sort_by(|a, b| b.1.z.total_cmp(&a.1.z)); p
+        // front to back, so of windows equally far away the one in front is drawn last
+        let mut p: Vec<_> = v.iter().enumerate().rev().filter(|(_, &i)| self.lifted(i) > 0.0 && (self.switcher || self.wins[i].desk.is_some() || desk == self.sel)).map(|(k, &i)| (i, self.pose(i, k, n, desk, rects))).filter(|(_, s)| s.alpha > 0.003).collect();
+        p.sort_by(|a, b| b.1.p.z.total_cmp(&a.1.p.z)); p
     }
     fn ring_at(&self, at: [f32; 2]) -> Option<usize> {
-        let r = self.rects()[self.sel].0;
-        self.lifted_poses(self.sel, r).into_iter().rev().find(|(_, p, _)| { let c = self.corners(p); (0..4).all(|i| { let (a, b) = (c[i], c[(i + 1) % 4]); (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]) >= 0.0 }) }).map(|x| x.0)
+        self.lifted_poses(self.sel, &self.rects()).into_iter().rev().filter(|s| s.1.alpha > 0.3).find(|(_, s)| { let c = self.corners(&s.p); (0..4).all(|i| { let (a, b) = (c[i], c[(i + 1) % 4]); (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]) >= 0.0 }) }).map(|x| x.0)
     }
     /// Go into the selected workspace, with this window in front.
     pub fn dive(&mut self, front: Option<usize>) -> Act {
@@ -308,7 +313,7 @@ impl Scene {
     pub fn turn(&mut self, by: isize) -> Act {
         let n = self.ring(self.sel).len(); if n < 2 { return Act::None; }
         let t = &mut self.turns[self.sel]; let to = t.to.round() + by as f32;
-        t.to = if n <= 3 { to.rem_euclid(n as f32) } else { to }; Act::Navigated
+        t.to = if carousel::closed(self.style, n) { to } else { to.rem_euclid(n as f32) }; Act::Navigated
     }
     /// The overview key once more: into the workspace, then from window to window.
     pub fn again(&mut self) -> Act { if self.inside { self.turn(1) } else { let f = self.foc; self.dive(f) } }
@@ -345,8 +350,8 @@ impl Scene {
             if let (Some((from, _)), None) = (self.press, self.spin) { if (p[0] - from[0]).abs() > 8.0 * self.dpi { self.spin = Some((p[0], self.turns[self.sel].x, p[0], 0.0)); } }
             if let Some((x0, t0, last, v)) = &mut self.spin {
                 let by = -(p[0] - *x0) / (0.30 * self.w); *v = mix(*v, *last - p[0], 0.4); *last = p[0];
-                let n = self.wins.iter().filter(|w| w.desk.is_none_or(|d| d == self.sel)).count() as f32; let to = *t0 + by;
-                self.turns[self.sel].to = if n <= 3.0 { to.clamp(-0.3, (n - 0.7).max(0.0)) } else { to };
+                let (sel, all) = (self.sel, self.switcher); let n = self.wins.iter().filter(|w| all || w.desk.is_none_or(|d| d == sel)).count(); let to = *t0 + by;
+                self.turns[self.sel].to = if carousel::closed(self.style, n) { to } else { to.clamp(-0.3, (n as f32 - 0.7).max(0.0)) };
             }
             self.hover_tile = None; self.hover_win = if self.spin.is_some() { None } else { self.ring_at(p) };
             return;
@@ -365,10 +370,10 @@ impl Scene {
             self.press = None;
             if let Some((_, _, _, v)) = self.spin.take() {
                 // let go: it rolls on a little and stops with a window in front
-                let n = self.ring(self.sel).len() as f32; let t = &mut self.turns[self.sel]; let to = (t.to + (v / (0.30 * self.w) * 7.0).clamp(-3.0, 3.0)).round();
-                t.to = if n <= 3.0 { to.clamp(0.0, (n - 1.0).max(0.0)) } else { to }; return Act::Navigated;
+                let n = self.ring(self.sel).len(); let t = &mut self.turns[self.sel]; let to = (t.to + (v / (0.30 * self.w) * 7.0).clamp(-3.0, 3.0)).round();
+                t.to = if carousel::closed(self.style, n) { to } else { to.clamp(0.0, (n as f32 - 1.0).max(0.0)) }; return Act::Navigated;
             }
-            return match self.ring_at(p) { Some(i) => Act::Pick(self.sel, Some(i)), None => self.rise() };
+            return match self.ring_at(p) { Some(i) => self.pick(i), None if self.switcher => Act::Cancel, None => self.rise() };
         }
         let Some((from, _)) = self.press.take() else { return Act::None };
         if let Some(w) = self.drag {
@@ -387,8 +392,8 @@ impl Scene {
     pub fn zoom(&mut self, delta: i32) -> Act {
         if self.inside {
             let to = self.near.to + delta as f32 / 120.0 * 0.3;
-            if to > 1.2 { return match self.front() { Some(i) => Act::Pick(self.sel, Some(i)), None => Act::None }; }
-            if to < -0.1 { return self.rise(); }
+            if to > 1.2 { return match self.front() { Some(i) => self.pick(i), None => Act::None }; }
+            if to < -0.1 { if self.switcher { return Act::None; } return self.rise(); }
             self.near.to = to; return Act::None;
         }
         self.wheel = (self.wheel + delta).max(0); if self.wheel < 120 { return Act::None; }
@@ -403,10 +408,12 @@ impl Scene {
     pub fn key(&mut self, vk: u32, shift: bool) -> Act {
         let row = if self.layout == "grid" { grid_columns(self.tiles.len()) as isize } else { 1 };
         if self.inside { match vk {
+            0x1B if self.switcher => return Act::Cancel,
+            0x26 | 0x28 if self.switcher => return self.turn(if vk == 0x26 { -1 } else { 1 }),
             0x1B if self.query.is_empty() => return self.rise(),
             0x25 => return self.turn(-1), 0x27 => return self.turn(1), 0x26 => return self.hop(-1), 0x28 => return self.hop(1),
             0x09 => return self.turn(if shift { -1 } else { 1 }),
-            0x0D => return Act::Pick(self.sel, self.front()),
+            0x0D => return self.front().map_or(Act::Pick(self.sel, None), |i| self.pick(i)),
             _ => {}
         } }
         match vk {
@@ -433,7 +440,7 @@ impl Scene {
         self.foc = None; if self.query.is_empty() { return; }
         let n = self.tiles.len();
         if let Some((d, w)) = (0..n).map(|k| (self.sel + k) % n).find_map(|d| self.on(d).find(|&i| self.matches(i)).map(|w| (d, w))) { if d != self.sel { self.select(d); } self.foc = Some(w);
-            if self.inside { let v = self.ring(d); let n = v.len() as f32; let k = v.iter().position(|&i| i == w).unwrap_or(0) as f32; let t = &mut self.turns[d]; t.to = if n <= 3.0 { k } else { k + ((t.to - k) / n).round() * n }; }
+            if self.inside { let v = self.ring(d); let n = v.len() as f32; let k = v.iter().position(|&i| i == w).unwrap_or(0) as f32; let t = &mut self.turns[d]; t.to = if carousel::closed(self.style, v.len()) { k + ((t.to - k) / n).round() * n } else { k }; }
         }
     }
 
@@ -443,8 +450,9 @@ impl Scene {
         if self.phase != Phase::Closing {
             self.cam.to = if self.inside { self.tiles[self.sel].to } else { [0.5, 0.5, 1.0] };
             busy |= self.cam.step(dt) | self.near.step(dt, 14.0);
-            for t in &mut self.turns { busy |= t.step(dt, if self.spin.is_some() { 40.0 } else { 11.0 }); }
-            for w in &mut self.wins { w.ring.to = (self.inside && w.desk.is_none_or(|d| d == self.sel)) as u32 as f32; busy |= w.ring.step(dt, 13.0); }
+            let (pace, bounce) = carousel::motion(self.style); let quick = self.car.speed;
+            for t in &mut self.turns { busy |= if self.spin.is_some() { t.step(dt, 40.0) } else { t.spring(dt, pace * quick, bounce) }; }
+            for w in &mut self.wins { w.ring.to = (self.inside && (self.switcher || w.desk.is_none_or(|d| d == self.sel))) as u32 as f32; busy |= w.ring.step(dt, 13.0 * quick); }
             let ring = self.wins.iter().any(|w| w.ring.x > 0.0); for l in &mut self.lean { if !ring { *l = Glide::at(l.to); } busy |= l.step(dt, 7.0); }
         }
         for s in &mut self.tiles { busy |= s.step(dt); }
@@ -602,18 +610,21 @@ impl Painter {
 
     /// Under the ring: the window in front, and where it is.
     fn caption(&mut self, sc: &Scene, alpha: f32, ink: [f32; 3]) {
-        let v = sc.ring(sc.sel); let n = v.len(); let y = sc.h * 0.885; let place = if sc.names[sc.sel].is_empty() { format!("Workspace {}", sc.sel + 1) } else { format!("{}  {}", sc.sel + 1, sc.names[sc.sel]) };
+        let v = sc.ring(sc.sel); let n = v.len(); let y = sc.h * 0.885;
+        let at = if sc.switcher { sc.front().and_then(|i| sc.wins[i].desk).unwrap_or(sc.sel) } else { sc.sel }; let place = if sc.names[at].is_empty() { format!("Workspace {}", at + 1) } else { format!("{}  {}", at + 1, sc.names[at]) };
         let Some(i) = sc.front() else { self.write("No windows here", sc.w / 2.0, sc.h * 0.47, 24.0 * sc.dpi, 600, ink, alpha * 0.8); self.write(&place, sc.w / 2.0, y, 13.5 * sc.dpi, 500, ink, alpha * 0.7); return };
         // the title changes hands halfway between two windows
         let t = sc.turns[sc.sel].x; let a = alpha * (1.0 - 1.6 * (t - t.round()).abs()).clamp(0.0, 1.0); let i = if n > 0 { v[(t.round() as isize).rem_euclid(n as isize) as usize] } else { i };
         let w = &sc.wins[i]; let name: String = if w.title.chars().count() > 60 { w.title.chars().take(59).chain(['\u{2026}']).collect() } else { w.title.clone() };
         let s = 26.0 * sc.dpi; let tw = self.label(&name, 19.0 * sc.dpi, 600).map_or(0.0, |l| l.1); let x = sc.w / 2.0;
+        // windows reach down here in some of them
+        if matches!(sc.style, 5 | 8 | 9) { let pw = (tw + s + 60.0 * sc.dpi).max(220.0 * sc.dpi); let c = if self.look.light && !sc.night() { [0.95, 0.95, 0.97] } else { [0.03, 0.03, 0.05] }; self.fill([x - pw / 2.0, y - 24.0 * sc.dpi, pw, 88.0 * sc.dpi], 22.0 * sc.dpi, c, 0.80 * alpha, None); }
         self.write(&name, x + (s + 10.0 * sc.dpi) / 2.0, y, 19.0 * sc.dpi, 600, ink, a);
         self.icon(&w.icon.clone(), [x - (tw + s + 10.0 * sc.dpi) / 2.0, y - s / 2.0, s, s], a, None);
         self.write(&place, x, y + 27.0 * sc.dpi, 12.5 * sc.dpi, 500, ink, alpha * 0.65);
         // one dot per window, a longer one for the window in front
         if n > 1 && n <= 24 {
-            let (d, gap) = (6.0 * sc.dpi, 7.0 * sc.dpi); let near = |k: usize| { let o = k as f32 - t; let o = if n > 3 { o - (o / n as f32).round() * n as f32 } else { o }; (1.0 - o.abs()).max(0.0) };
+            let (d, gap) = (6.0 * sc.dpi, 7.0 * sc.dpi); let near = |k: usize| { let o = k as f32 - t; let o = if carousel::closed(sc.style, n) { o - (o / n as f32).round() * n as f32 } else { o }; (1.0 - o.abs()).max(0.0) };
             let total = n as f32 * (d + gap) - gap + 14.0 * sc.dpi; let mut at = x - total / 2.0;
             for k in 0..n { let on = near(k); let w = d + 14.0 * sc.dpi * on; let c = std::array::from_fn(|j| mix(ink[j], self.look.accent[j], on)); self.fill([at, y + 48.0 * sc.dpi, w, d], d / 2.0, c, alpha * mix(0.35, 1.0, on), None); at += w + gap; }
         }
@@ -629,10 +640,10 @@ impl Painter {
         if let Some(p) = &w.pic { self.put(Some(p), Quad { rect: r, radius, border: edge, bw: 1.0, alpha: alpha * w.shown, clip: cr, clip_radius: cl, ..b }); }
     }
 
-    /// A window on the ring, with its mirror image on the floor. `th`: its angle there.
-    fn card(&self, sc: &Scene, i: usize, p: &Pose, th: f32, alpha: f32) {
-        let w = &sc.wins[i]; let up = sc.lifted(i); let light = self.look.light; let b = self.blank(); let m = sc.project(p, None);
-        let far = (p.z / (1.1 * sc.w)).clamp(0.0, 1.0); let front = (1.0 - th.abs() / 0.6).clamp(0.0, 1.0) * up; let hover = sc.hover_win == Some(i);
+    /// A window on the ring, with its mirror image on the floor.
+    fn card(&mut self, sc: &Scene, i: usize, at: &Spot, alpha: f32) {
+        let p = &at.p; let alpha = alpha * at.alpha; let w = &sc.wins[i]; let up = sc.lifted(i); let light = self.look.light && !sc.night(); let b = self.blank(); let m = sc.project(p, None);
+        let far = (p.z / (1.1 * sc.w)).clamp(0.0, 1.0); let front = at.front; let hover = sc.hover_win == Some(i);
         let rect = [-p.w / 2.0, -p.h / 2.0, p.w, p.h]; let radius = mix(4.0, 14.0, up) * sc.dpi; let any = [-1e6, -1e6, 2e6, 2e6];
         let veil = if light { [0.90, 0.90, 0.93] } else { [0.03, 0.03, 0.05] }; let dim = if sc.matches(i) { 0.62 * far } else { 0.8 };
         let q = Quad { rect, radius, clip: any, m, ..b };
@@ -646,7 +657,7 @@ impl Painter {
             if pic.is_none() || w.shown < 1.0 { self.put3(None, Quad { tint: [mix(c, veil[0], dim), mix(c, veil[1], dim), mix(c + 0.015, veil[2], dim), 1.0], alpha, kind, m, soft, ..q }); }
             if let Some(t) = pic { self.put3(Some(t), Quad { tint: [veil[0], veil[1], veil[2], dim], alpha: alpha * w.shown, kind, m, soft, blur: far * 2.6, ..q }); }
         };
-        if self.slow < 2 && up > 0.3 && far < 0.45 { body(w.pic.as_ref(), 5.0, sc.project(p, Some(p.y + p.h / 2.0 + 5.0 * sc.dpi)), 0.30 * alpha * step(0.3, 1.0, up) * (1.0 - 0.7 * far), 0.42); }
+        if self.slow < 2 && sc.car.reflections && carousel::mirrors(sc.style) && up > 0.3 && far < 0.45 && p.pitch.abs() < 0.12 { body(w.pic.as_ref(), 5.0, sc.project(p, Some(p.y + p.h / 2.0 + 5.0 * sc.dpi)), 0.30 * alpha * step(0.3, 1.0, up) * (1.0 - 0.7 * far), 0.42); }
         body(w.pic.as_ref(), 0.0, m, alpha, 0.0);
         let icon = |r: Rect, a: f32| if let Some(Some(t)) = self.icons.get(&w.icon) { self.put3(Some(t), Quad { rect: r, radius: 0.0, alpha: a, kind: 3.0, ..q }); };
         if w.pic.is_none() { let s = p.h * 0.34; icon([-s / 2.0, -s / 2.0, s, s], alpha * (1.0 - 0.6 * far)); }
@@ -658,6 +669,42 @@ impl Painter {
         let (c, bw, a) = if hover { (self.look.accent, 3.0 * sc.dpi, 1.0) } else { (if light { [0.0; 3] } else { [1.0; 3] }, 1.0, 0.16) };
         self.put3(None, Quad { kind: 4.0, bw, border: [c[0], c[1], c[2], 1.0], alpha: a * alpha, ..q });
         if front > 0.0 && !hover { let c = self.look.accent; self.put3(None, Quad { kind: 4.0, bw: 2.5 * sc.dpi, border: [c[0], c[1], c[2], 1.0], alpha: front * alpha, ..q }); }
+        // which workspace it is on
+        if let Some(d) = w.desk.filter(|_| sc.switcher && sc.names.len() > 1) {
+            let c = sc.corners(p)[0]; let s = mix(17.0, 26.0, front) * sc.dpi; let a = alpha * up * (1.0 - 0.6 * far); let here = d == sc.cur; let r = [c[0] - s * 0.5, c[1] - s * 0.5, s, s]; // on the corner, clear of the title
+           
+            self.fill(r, s / 2.0, if here { self.look.accent } else { [0.08, 0.08, 0.11] }, 0.92 * a, None); if !here { self.ring(r, s / 2.0, 1.0, [1.0; 3], 0.35 * a, None); }
+            self.write(&(d + 1).to_string(), r[0] + s / 2.0, r[1] + s / 2.0, s * 0.56, 700, if here { [0.04; 3] } else { [1.0; 3] }, a);
+        }
+    }
+
+    /// The ring: its scenery, and all windows on it from back to front.
+    fn carousel(&mut self, sc: &Scene, desk: usize, rects: &[(Rect, f32)], depth: f32, alpha: f32) {
+        let poses = sc.lifted_poses(desk, rects); let turn = sc.turns[desk].x; let n = poses.len().max(1) as f32; let light = self.look.light && !sc.night(); let c = self.look.accent;
+        if sc.style > 0 && desk == sc.sel { self.put(None, Quad { kind: 8.0, soft: sc.style as f32, bw: turn, uv: [light as u32 as f32, sc.lean[0].x, sc.lean[1].x, sc.w / sc.h], border: [n, 0.0, 0.0, 0.0], tint: [c[0], c[1], c[2], 1.0], alpha: depth * sc.dim() * alpha, ..self.blank() }); }
+        let ease = if sc.switcher && sc.phase == Phase::Closing { step(0.0, 0.3, sc.e) } else { 1.0 }; let alpha = alpha * ease;
+        let name = carousel::presets()[sc.style].id.as_str(); let mut planet = name == "globe";
+        if name == "constellation" {
+            // lines between the stars
+            let mut p: Vec<_> = poses.iter().map(|(i, s)| (*i, sc.corners(&s.p), s.p.z, sc.ring(desk).iter().position(|x| x == i).unwrap_or(0))).collect(); p.sort_by_key(|x| x.0); let all = p.len() as f32;
+            // the way just come and the way ahead shine, the rest is faint
+            let near = |k: usize| { let d = k as f32 + 0.5 - turn; let d = d - (d / all).round() * all; mix(0.12, 1.0, 1.0 - step(0.6, 2.6, d.abs())) };
+           
+            let still = Scene::flat_view(sc);
+            for ab in p.windows(2) { let m = |c: &[[f32; 2]; 4]| [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0]; let (a, b) = (m(&ab[0].1), m(&ab[1].1)); let l = (b[0] - a[0]).hypot(b[1] - a[1]); let t = 2.0 * sc.dpi;
+                let line = Pose { roll: (b[1] - a[1]).atan2(b[0] - a[0]), w: l, h: t, ..Pose::flat([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, 0.0, 0.0]) };
+                self.put3(None, Quad { rect: [-l / 2.0, -t / 2.0, l, t], clip: [-1e6, -1e6, 2e6, 2e6], m: still.project(&line, None), tint: [c[0], c[1], c[2], 1.0], alpha: 0.7 * near(ab[0].3) * alpha * depth * sc.lifted(ab[0].0).clamp(0.0, 1.0), ..self.blank() }); }
+        }
+        let z0 = carousel::PLANET.1 * sc.w * sc.car.depth;
+        for (i, s) in &poses {
+            if planet && s.p.z < z0 { self.planet(sc, z0, turn, depth * sc.dim() * alpha); planet = false; }
+            self.card(sc, *i, s, alpha);
+        }
+        if planet { self.planet(sc, z0, turn, depth * sc.dim() * alpha); }
+    }
+    fn planet(&self, sc: &Scene, z: f32, turn: f32, alpha: f32) {
+        let p = Pose { x: sc.w * 0.5, y: sc.h * 0.47, z, yaw: 0.0, pitch: 0.0, roll: 0.0, w: sc.w * carousel::PLANET.0 * 2.0, h: sc.w * carousel::PLANET.0 * 2.0 }; let c = self.look.accent;
+        self.put3(None, Quad { kind: 9.0, rect: [-p.w / 2.0, -p.h / 2.0, p.w, p.h], clip: [-1e6, -1e6, 2e6, 2e6], bw: turn, tint: [c[0], c[1], c[2], 1.0], m: sc.project(&p, None), alpha, ..self.blank() });
     }
 
     /// Draw the whole overview.
@@ -717,7 +764,7 @@ impl Painter {
             let m = 30.0 * sc.dpi; let f = rects[sc.focus].0; let (x0, y0) = ((f[0] + m).clamp(0.0, sc.w), (f[1] + m).clamp(0.0, sc.h)); let (x1, y1) = ((f[0] + f[2] - m).clamp(x0, sc.w), (f[1] + f[3] - m).clamp(y0, sc.h));
             for r in [[0.0, 0.0, sc.w, y0], [0.0, y1, sc.w, sc.h - y1], [0.0, y0, x0, y1 - y0], [x1, y0, sc.w - x1, y1 - y0]] { if r[2] > 0.0 && r[3] > 0.0 { self.put(blurred.as_ref(), Quad { rect: grow(r, 0.5), clip: r, uv: [(r[0] - 0.5) / sc.w, (r[1] - 0.5) / sc.h, (r[0] + r[2] + 0.5) / sc.w, (r[1] + r[3] + 0.5) / sc.h], tint, ..full }); } }
         }
- let detail = step(0.45, 0.95, e); let drop = sc.drag.and(sc.hover_tile);
+        let detail = sc.detail(); let drop = sc.drag.and(sc.hover_tile);
         for i in sc.order() {
             let (r, a) = rects[i]; let a = a * group; if a <= 0.0 { continue; }
             let lead = !sc.grouped() && i == sc.focus && sc.phase != Phase::Open;
@@ -744,7 +791,7 @@ impl Painter {
                 self.fill(bar, bar[3] / 2.0, if light { [1.0; 3] } else { [0.07, 0.07, 0.09] }, 0.72 * a * detail, clip);
                 for &w in &small { let q = sc.window(w, i, r); self.icon(&sc.wins[w].icon, q, a * detail * if sc.matches(w) { 1.0 } else { 0.25 }, clip); if sc.foc == Some(w) && sel || sc.hover_win == Some(w) { self.ring(grow(q, p * 0.6), q[2] * 0.3, 2.0 * sc.dpi, accent, a * detail, clip); } }
             }
-            for (w, p, th) in sc.lifted_poses(i, r) { self.card(sc, w, &p, th, a); }
+            if !sc.switcher { self.carousel(sc, i, &rects, depth, a); }
             if drop == Some(i) { self.fill(r, radius, accent, 0.18 * a, None); } else if sc.drag.is_none() && sc.hover_tile == Some(i) && !sel { self.fill(r, radius, [1.0; 3], 0.07 * a, None); }
             // the real desktop dissolves into its tile, and out of it
             for (t, al) in sc.old.iter().filter(|o| o.0 == i).map(|o| (&o.1, o.2 * e)).chain(sc.snap.iter().filter(|_| lead).map(|t| (t, sa))) { self.put(Some(t), Quad { rect: r, radius, alpha: a * al, ..full }); }
@@ -756,7 +803,8 @@ impl Painter {
             let w = self.write(&name, r[0] + r[2] / 2.0, y, 13.5 * sc.dpi, 600, ink, a * detail * if sel { 1.0 } else { 0.75 } * (1.0 - depth));
             if i == sc.cur { let d = 7.0 * sc.dpi; self.fill([r[0] + (r[2] - w) / 2.0 - d * 1.9, y - d / 2.0, d, d], d / 2.0, accent, a * detail * (1.0 - depth), None); }
         }
-        if depth > 0.0 { self.caption(sc, depth * detail * group, ink); }
+        if sc.switcher { self.carousel(sc, sc.sel, &rects, 1.0, 1.0); }
+        if depth > 0.0 { self.caption(sc, depth * detail * group, if sc.night() { [1.0; 3] } else { ink }); }
 
         // title of the window under the pointer or chosen by keyboard
         if let Some(i) = sc.hover_win.or(sc.foc).filter(|_| sc.drag.is_none() && !sc.inside && depth < 0.5) {
@@ -788,7 +836,9 @@ impl Painter {
 /// `--render-overview <in> <out> W H FRAMES`: the overview over made-up windows. `<in>` holds overview.json and raw pictures
 /// (tools/make_clips.py writes them). Writes one film strip per opening animation at a constant speed, and stills of the
 /// open overview: both layouts, and a search and a drag in the light theme.
-pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frames: u32) -> Res<()> {
+/// `--render-carousels <in> <out> W H FRAMES [id] [light]`: Alt+Tab with each carousel (or one), one window on and back again,
+/// which makes a film that can be repeated, and two stills: at rest and on the way.
+pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frames: u32, carousels: Option<&str>, light: bool) -> Res<()> {
     #[derive(serde::Deserialize)] struct W { desk: usize, at: Rect, small: bool, title: String, exe: String, icon: String, pic: String, size: (u32, u32) }
     #[derive(serde::Deserialize)] struct D { names: Vec<String>, windows: Vec<W>, icon_size: u32 }
     let b = fx::Bench::new(D3D_DRIVER_TYPE_HARDWARE, w, h)?; let mut p = Painter::new(&b.dev, &b.ctx, w, h)?;
@@ -800,6 +850,21 @@ pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, fram
     let scene = |p: &Painter, layout: &str, kind: &str| -> Res<Scene> { let mut s = Scene::new(w as f32, h as f32, w as f32 / 1920.0, layout, kind, AnimCfg { curve: "linear".into(), ..Default::default() }, d.names.clone(), 0); s.wins = wins(p)?; s.snap = Some(desktop.clone()); Ok(s) };
     let save = |n: &str, px: &[u32]| std::fs::write(out.join(format!("{n}.bgra")), px.iter().flat_map(|p| (p | 0xFF00_0000).to_le_bytes()).collect::<Vec<_>>()).map_err(|e| e.to_string());
     let cost = |p: &mut Painter, n: &str, s: &Scene| -> Res<()> { b.read()?; let t = std::time::Instant::now(); for _ in 0..60 { p.draw(&b.view, s); } b.read()?; println!("{n:<14}{:.2} ms per frame", t.elapsed().as_secs_f32() * 1000.0 / 60.0); Ok(()) };
+    if let Some(only) = carousels {
+        p.look.light = light;
+        for c in carousel::presets().iter().filter(|c| only.is_empty() || c.id == only) {
+            let mut s = scene(&p, "orbit", "zoom")?; s.set_carousel(&CarouselCfg { style: c.id.clone(), ..Default::default() }); s.enter(0, 0); s.phase = Phase::Open; s.time(1.0); for _ in 0..600 { s.advance(0.01); }
+            p.draw(&b.view, &s); save(&format!("still-{}", c.id), &b.read()?)?; cost(&mut p, &c.id, &s)?;
+            const SECS: f32 = 2.4; let mut film = vec![];
+            for f in 0..frames.max(1) {
+                if f == 0 { s.turn(1); } if f == frames / 2 && f > 0 { s.turn(-1); }
+                let n = if frames == 0 { 1 } else { 4 }; for _ in 0..n { s.advance(if frames == 0 { 0.11 } else { SECS / frames as f32 / n as f32 }); }
+                p.draw(&b.view, &s); let px = b.read()?; if frames == 0 { save(&format!("turn-{}", c.id), &px)?; } else { film.extend(px); }
+            }
+            if frames > 0 { save(&format!("car-{}", c.id), &film)?; }
+        }
+        return Ok(());
+    }
     for kind in ["zoom", "cascade", "float", "fade"] {
         let mut s = scene(&p, "orbit", kind)?; let mut film = vec![];
         for f in 0..frames { s.time(f as f32 / (frames - 1).max(1) as f32); p.draw(&b.view, &s); film.extend(b.read()?); }
@@ -882,7 +947,7 @@ mod tests {
         assert!((s.rects()[0].0[2] - 1920.0).abs() < 1.0, "the workspace fills the view"); assert_eq!(s.front(), Some(0));
         // the front window is where a click in the middle lands, and is the largest
         assert_eq!(s.ring_at([960.0, 500.0]), Some(0));
-        let p = s.lifted_poses(0, s.rects()[0].0); assert_eq!(p.len(), 6); assert_eq!(p[5].0, 0); assert_eq!(p[5].1.z, 0.0);
+        let p = s.lifted_poses(0, &s.rects()); assert_eq!(p.len(), 6); assert_eq!(p[5].0, 0); assert_eq!(p[5].1.p.z, 0.0);
         assert_eq!(s.again(), Act::Navigated); settle(&mut s); assert_eq!(s.front(), Some(3));
         for _ in 0..5 { s.again(); } settle(&mut s); assert_eq!(s.front(), Some(0), "all the way round");
         s.key(0x25, false); settle(&mut s); assert_eq!(s.front(), Some(7), "and backwards");
@@ -898,17 +963,27 @@ mod tests {
         assert_eq!(s.zoom(120), Act::None); assert_eq!(s.zoom(120), Act::None); assert_eq!(s.zoom(120), Act::Pick(1, Some(1)));
         for _ in 0..3 { s.zoom(-120); } assert!(s.inside); assert_eq!(s.zoom(-120), Act::Dived); assert!(!s.inside);
     }
-    #[test] fn the_ring_is_closed_and_keeps_its_order() {
-        for n in [4usize, 5, 8, 20, 60] { let mut last = -4.0; for k in 0..=200 { let d = -(n as f32) / 2.0 + 0.001 + k as f32 / 200.0 * (n as f32 - 0.002); let a = angle(d, n); assert!(a >= last && a.abs() <= 3.1416, "{n} {d} {a} {last}"); last = a; }
-            assert!(angle(1.0, n) > 0.7, "{n}: neighbours too close"); assert!((angle(n as f32 / 2.0 - 0.001, n) + angle(n as f32 / 2.0 + 0.001, n)).abs() < 0.02); }
-    }
     #[test] fn leaving_the_ring_ends_on_the_desktop() {
         let mut s = scene("grid", 4); s.kind = "fade".into(); s.dive(None); while s.advance(0.01) {} s.close(0); assert_eq!(s.group(), 1.0);
-        s.time(1.0); let r = s.rects()[0].0; assert!(r.iter().zip([0.0, 0.0, 1920.0, 1080.0]).all(|(a, b)| (a - b).abs() < 0.1)); let p = s.lifted_poses(0, r); assert!(p.is_empty(), "its window is back in its place");
+        s.time(1.0); let r = s.rects()[0].0; assert!(r.iter().zip([0.0, 0.0, 1920.0, 1080.0]).all(|(a, b)| (a - b).abs() < 0.1)); let p = s.lifted_poses(0, &s.rects()); assert!(p.is_empty(), "its window is back in its place");
     }
     #[test] fn a_flat_window_projects_onto_itself() {
         let mut s = scene("orbit", 2); s.lean = [Glide::at(0.7), Glide::at(-0.4)]; let c = s.corners(&Pose::flat([100.0, 200.0, 300.0, 400.0]));
         for (a, b) in c.iter().zip([[100.0, 200.0], [400.0, 200.0], [400.0, 600.0], [100.0, 600.0]]) { assert!((a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01, "{c:?}"); }
+    }
+    #[test] fn alt_tab_shows_all_workspaces_and_goes_to_any_window() {
+        for style in carousel::presets() {
+            let mut s = scene("orbit", 4); s.set_carousel(&CarouselCfg { style: style.id.clone(), ..Default::default() }); s.phase = Phase::Opening; s.time(0.0); s.enter(0, 1);
+            assert!((s.rects()[0].0[2] - 1920.0).abs() < 0.5, "starts on the desktop"); let mut n = 0; while s.advance(0.01) { n += 1; assert!(n < 500, "{}", style.id); } s.phase = Phase::Open; s.time(1.0);
+            assert_eq!(s.front(), Some(1)); assert_eq!(s.pick_front(), Act::Pick(1, Some(1)), "a window of another workspace"); assert_eq!(s.ring_at([960.0, 500.0]), Some(1), "{}", style.id);
+            s.turn(-2); while s.advance(0.01) {} assert_eq!(s.front(), Some(3)); assert_eq!(s.zoom(-600), Act::None); assert_eq!(s.key(0x1B, false), Act::Cancel);
+            // it ends exactly where that window is
+            s.close(3); s.time(1.0); let r = s.rects(); assert!(r[3].0.iter().zip([0.0, 0.0, 1920.0, 1080.0]).all(|(a, b)| (a - b).abs() < 0.1)); assert!(s.lifted_poses(0, &r).is_empty());
+        }
+    }
+    #[test] fn a_window_that_closes_leaves_the_ring() {
+        let mut s = scene("orbit", 5); s.enter(0, 2); assert_eq!(s.front(), Some(2)); s.gone(1); assert_eq!((s.wins.len(), s.front().map(|i| s.wins[i].hwnd)), (4, Some(3)), "the one in front stays");
+        s.gone(3); assert_eq!(s.front().map(|i| s.wins[i].hwnd), Some(4), "the next one takes its place"); for h in [2, 4, 5] { s.gone(h); } assert_eq!(s.pick_front(), Act::Cancel); s.gone(99);
     }
     #[test] fn springs_arrive_and_can_be_redirected() {
         let mut s = Spring::at([0.0; 3]); s.to = [1.0; 3]; for _ in 0..8 { s.step(0.01); } let before = s; s.to = [0.0; 3]; s.step(0.0001); assert!((s.x[0] - before.x[0]).abs() < 0.01);

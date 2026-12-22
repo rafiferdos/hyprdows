@@ -22,6 +22,7 @@ public sealed class SetupPage : Page
         {
             b.Children.Add(Ui.Section("How workspaces work"));
             b.Children.Add(new StylePicker(async () => await Scan())); // Hyprland style takes one more shortcut
+            b.Children.Add(CarouselPage.AltTab());
             b.Children.Add(Ui.Section("Shortcuts"));
             b.Children.Add(_list);
             b.Children.Add(Ui.Card("\uE946", "What this can't see", "Windows does not let one app list another app's keyboard hooks. Also, Windows never delivers hotkeys to Hyprdows while an app running as administrator has focus."));

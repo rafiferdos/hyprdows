@@ -29,6 +29,16 @@ public class OverviewCfg
     public string Curve { get; set; } = "hyprland";
     public bool Live { get; set; } = true;
 }
+public class CarouselCfg
+{
+    public string Style { get; set; } = "ring";
+    public bool AltTab { get; set; }
+    public bool AllWorkspaces { get; set; } = true;
+    public float Speed { get; set; } = 1;
+    public float Depth { get; set; } = 1;
+    public bool Reflections { get; set; } = true;
+    public bool OwnSound { get; set; } = true;
+}
 public class Shortcut
 {
     public string Action { get; set; } = "";
@@ -40,6 +50,7 @@ public class Config
     /// "windows" or "hyprland": every app stays on the taskbar, which stands still, and Win+Tab opens the overview
     public string WorkspaceStyle { get; set; } = "windows";
     public OverviewCfg Overview { get; set; } = new();
+    public CarouselCfg Carousel { get; set; } = new();
     public int Desktops { get; set; } = 9;
     public bool BackAndForth { get; set; } = true;
     public bool SmartFocus { get; set; } = true;

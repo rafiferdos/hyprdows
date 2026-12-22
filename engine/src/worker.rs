@@ -16,11 +16,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// `Goto` comes from a hotkey (pressing the current desktop bounces back), `Show` from the app (it never bounces).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp, Scratch, ScratchSet, Place(isize), Overview }
+pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp, Scratch, ScratchSet, Place(isize), Overview, /** one step on (1) or back (-1), and which press of Alt it belongs to */ AltTab(i32, u64), /** another key while Alt is held */ AltKey(u32), /** this window is no longer in front */ Left(isize), /** play Alt+Tab for a moment, for the app */ TryCarousel }
 
 impl Cmd {
     /// Commands that change the desktop: only these interrupt a running slide.
-    pub fn is_switch(&self) -> bool { matches!(self, Cmd::Goto(_) | Cmd::Show(_) | Cmd::Move(_) | Cmd::Last | Cmd::Next | Cmd::Prev) }
+    pub fn is_switch(&self) -> bool { matches!(self, Cmd::Goto(_) | Cmd::Show(_) | Cmd::Move(_) | Cmd::Last | Cmd::Next | Cmd::Prev | Cmd::AltTab(..)) }
 }
 
 /// Collapse a backlog: of several "go to N" in a row only the last matters, and a warm-up is pointless before a switch.
@@ -32,6 +32,7 @@ pub fn coalesce(batch: Vec<Cmd>) -> Vec<Cmd> {
         match (out.last(), &c) {
             // `Show`, not `Goto`: 1 -> 2 -> 1 queued while on 1 must stay on 1, not bounce away
             (Some(Cmd::Goto(_) | Cmd::Show(_)), Cmd::Goto(n) | Cmd::Show(n)) => { let n = *n; *out.last_mut().unwrap() = Cmd::Show(n); }
+            (Some(Cmd::AltTab(a, s)), Cmd::AltTab(b, t)) if s == t => { let both = Cmd::AltTab(a + b, *s); *out.last_mut().unwrap() = both; }
             _ => out.push(c),
         }
     }
@@ -42,6 +43,16 @@ pub fn coalesce(batch: Vec<Cmd>) -> Vec<Cmd> {
 pub static SWITCHES: AtomicUsize = AtomicUsize::new(0);
 /// lets the window watcher skip the work while there are no app rules
 pub static HAS_RULES: AtomicBool = AtomicBool::new(false);
+/// Windows by when they were last in front, newest first. The stacking order is not enough: a window that is always on top
+/// would come second every time.
+pub static RECENT: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+pub fn came_to_front(h: HWND) {
+    let own = unsafe { GetAncestor(h, GA_ROOTOWNER) }; let mut r = RECENT.lock().unwrap();
+    if let Some(&old) = r.first().filter(|&&o| o != h.0 as isize) { if DRAWS.load(Ordering::Relaxed) { send(Cmd::Left(old)); } }
+    for k in [own.0 as isize, h.0 as isize] { r.retain(|&x| x != k); r.insert(0, k); } r.truncate(200);
+}
+/// pictures of windows are wanted
+pub static DRAWS: AtomicBool = AtomicBool::new(false);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 static EVENTS: OnceLock<Mutex<Vec<Box<dyn Fn(&str) + Send>>>> = OnceLock::new();
 pub static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -83,8 +94,12 @@ pub struct Worker {
     /// the command channel, also read by the overview while it is open
     rx: Option<Receiver<Cmd>>,
     pub last_overview: crate::overview::Report,
+    /// window to activate as soon as the desktop has changed under a running transition
+    land: Option<isize>,
+    pub last_jump: Option<isize>,
     /// pictures being collected for the first opening of the overview
     prime: Option<crate::overview::Prime>,
+    fresh: Option<crate::overview::Fresh>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -175,7 +190,7 @@ fn window_places(vd: &Vd) -> std::collections::HashMap<u128, Vec<[f32; 4]>> {
     m
 }
 
-fn is_fullscreen() -> bool {
+pub fn is_fullscreen() -> bool {
     unsafe {
         let h = GetForegroundWindow(); if h.0.is_null() { return false; }
         if matches!(class_name(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") { return false; }
@@ -194,6 +209,17 @@ pub fn activate(h: HWND) {
     }
 }
 
+/// Put a window in front, with its dialog if it has one open.
+pub fn bring(h: isize) {
+    let h = HWND(h as *mut _);
+    unsafe {
+        if !IsWindow(Some(h)).as_bool() { return; }
+        if IsIconic(h).as_bool() { let _ = ShowWindowAsync(h, SW_RESTORE); }
+        let top = windows::Win32::UI::WindowsAndMessaging::GetLastActivePopup(h); let top = if !top.0.is_null() && IsWindowVisible(top).as_bool() { top } else { h };
+        activate(top); came_to_front(top);
+    }
+}
+
 impl Worker {
     pub fn new(cfg: Config) -> Result<Worker, String> {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
@@ -201,9 +227,11 @@ impl Worker {
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default(), rx: None, last_overview: Default::default(), prime: None }).map(|mut w: Worker| { w.apply_settings(); w })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default(), rx: None, last_overview: Default::default(), land: None, last_jump: None, prime: None, fresh: None }).map(|mut w: Worker| { w.apply_settings(); w })
     }
 
+    /// the self-test sends commands the way the hook does
+    pub fn listen(&mut self, rx: Receiver<Cmd>) { self.rx = Some(rx); }
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
     pub fn has_audio(&self) -> bool { self.audio.is_some() }
 
@@ -252,7 +280,7 @@ impl Worker {
     }
 
     pub fn handle(&mut self, c: Cmd) {
-        let quiet = matches!(c, Cmd::Warm | Cmd::Place(_));
+        let quiet = matches!(c, Cmd::Warm | Cmd::Place(_) | Cmd::Left(_));
         if !quiet { crate::config::log(&format!("cmd {c:?}")); }
         let mut r = self.exec(c.clone());
         if let Err(e) = &r {
@@ -279,8 +307,19 @@ impl Worker {
         // (a paused or disabled engine neither moves new windows nor touches the scratchpad)
         match c {
             // Win went down: grab the screen now, and remember it (Win+Tab and Ctrl+Win+arrows start here too)
-            Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); if self.cfg.hyprland() || self.cfg.animation.style.starts_with("glide") { a.wall.refresh(&a.dev); } } } }
+            Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); if self.cfg.draws_windows() || self.cfg.animation.style.starts_with("glide") { a.wall.refresh(&a.dev); } } } }
             Cmd::Overview => self.overview()?,
+            Cmd::AltTab(steps, _) => self.switcher(steps)?,
+            Cmd::AltKey(_) => {}
+            Cmd::TryCarousel => {
+                crate::input::ALT_FAKE.store(true, Ordering::SeqCst);
+                std::thread::spawn(|| {
+                    for ms in [900, 800, 800] { std::thread::sleep(Duration::from_millis(ms)); if !crate::overview::is_open() { break; } send(Cmd::AltTab(1, 0)); }
+                    std::thread::sleep(Duration::from_millis(1100)); if crate::overview::is_open() { send(Cmd::AltKey(0x1B)); std::thread::sleep(Duration::from_millis(300)); } crate::input::ALT_FAKE.store(false, Ordering::SeqCst);
+                });
+                self.switcher(1)?;
+            }
+            Cmd::Left(h) => { if self.cfg.draws_windows() && !is_fullscreen() && unsafe { !IsIconic(HWND(h as *mut _)).as_bool() } { self.fresh = self.anim.as_ref().and_then(|a| crate::overview::Fresh::begin(a, h)); } }
             Cmd::Goto(n) => self.go(n)?,
             Cmd::Show(n) => self.go_inner(n, false)?,
             Cmd::FocusApp => self.focus_app(),
@@ -366,11 +405,11 @@ impl Worker {
             let ids = self.vd.ids()?;
             let mids: Vec<u128> = (if dir > 0 { (from + 1..to).collect::<Vec<_>>() } else { (to + 1..from).rev().collect() }).iter().map(|&i| ids[i].to_u128()).collect();
             let mut audio = self.audio.take();
-            let vd = &self.vd;
+            let vd = &self.vd; let land = self.land;
             if self.cfg.animation.style.starts_with("glide") { anim.windows = window_places(vd); }
             let (hide, show) = switch_watch(vd, ids[from], ids[to], &self.stuck);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
-                &mut || vd.switch_instant(to).is_ok(), &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
+                &mut || { let ok = vd.switch_instant(to).is_ok(); if let (true, Some(h)) = (ok, land) { bring(h); } ok }, &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
                 &mut |e| Self::snd(&mut audio, &sound, &e, from, to));
             self.anim = Some(anim); self.audio = audio;
             match r {
@@ -404,13 +443,16 @@ impl Worker {
     pub fn apply_settings(&mut self) {
         crate::input::ENGINE_ON.store(self.cfg.engine_enabled, Ordering::SeqCst);
         crate::input::WHEEL.store(self.cfg.wheel, Ordering::SeqCst);
+        crate::input::ALT_TAB.store(self.cfg.engine_enabled && self.cfg.carousel.alt_tab, Ordering::SeqCst);
+        crate::input::SKIP_FULLSCREEN.store(self.cfg.skip_anim_fullscreen, Ordering::SeqCst);
         let has = !self.cfg.rules.is_empty();
         // rules are about windows opened from now on, never about the ones already there
         if has && !HAS_RULES.load(Ordering::SeqCst) { self.seen.extend(all_windows().into_iter().map(|h| h.0 as isize)); }
         HAS_RULES.store(has, Ordering::SeqCst);
+        DRAWS.store(self.cfg.engine_enabled && self.cfg.draws_windows(), Ordering::SeqCst);
         if let Some(a) = self.anim.as_mut() {
             a.still = self.cfg.hyprland(); a.prepare(&self.cfg.animation.style);
-            if self.cfg.hyprland() {
+            if self.cfg.draws_windows() {
                 a.wall.refresh(&a.dev);
                 let first = a.paint.is_none();
                 if first { a.paint = crate::scene::Painter::new(&a.dev, &a.ctx, a.w, a.h).map_err(|e| crate::config::log(&format!("overview unavailable: {e}"))).ok(); }
@@ -421,18 +463,66 @@ impl Worker {
 
     pub fn prime_tick(&mut self) {
         if let (Some(p), Some(a)) = (self.prime.as_mut(), self.anim.as_mut()) { a.wall.poll(&a.dev, &a.ctx); if p.tick(a) { self.prime = None; } }
+        if let (Some(f), Some(a)) = (self.fresh.as_mut(), self.anim.as_mut()) { if f.tick(a) { self.fresh = None; } }
     }
 
-    pub fn overview(&mut self) -> Result<(), String> {
+    /// Alt+Tab. A quick tap goes straight to the last window; if Alt stays down the carousel opens.
+    pub fn switcher(&mut self, mut steps: i32) -> Result<(), String> {
+        const TAP: Duration = Duration::from_millis(80);
+        let t0 = Instant::now(); (self.prime, self.fresh) = (None, None); self.vd.wait_native();
+        let ids = self.vd.ids()?; let here = self.vd.current_id()?; let cur = ids.iter().position(|i| *i == here).ok_or("current desktop not in list")?;
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32) };
+        let (wins, in_use) = crate::overview::recent(&self.vd, &ids, cur, w, h, self.cfg.carousel.all_workspaces);
+        let listed = t0.elapsed(); let (mut later, mut cancel) = (vec![], false);
+        loop {
+            while let Some(c) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) {
+                if c.is_switch() { SWITCHES.fetch_sub(1, Ordering::SeqCst); }
+                match c { Cmd::AltTab(d, _) => steps += d, Cmd::AltKey(0x1B) => cancel = true, Cmd::AltKey(_) | Cmd::Warm | Cmd::Left(_) => {} c => later.push(c) }
+            }
+            if cancel || !crate::input::alt_held() || t0.elapsed() >= TAP { break; }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if wins.is_empty() || cancel { crate::input::alt_done(); for c in later { self.handle(c); } return Ok(()); }
+        // the window in use is the first one; if there is none, going on starts at the first
+        let base = if in_use || steps < 0 { 0 } else { -1 }; let target = &wins[(base + steps as isize).rem_euclid(wins.len() as isize) as usize]; let (hwnd, desk) = (target.hwnd, target.desk);
+        if crate::input::alt_held() {
+            if self.anim.as_ref().is_some_and(|a| a.overlay_up()) { if let Some(a) = self.anim.as_mut() { a.release(); } }
+            if let Err(e) = self.show(Some(crate::overview::Switch { wins, base, steps: steps as isize })) { crate::config::log(&format!("carousel failed ({e}), going to the window directly")); self.jump(hwnd, desk, cur)?; }
+        } else {
+            self.jump(hwnd, desk, cur)?;
+            crate::config::log(&format!("alt+tab: {} windows listed in {:.0} ms, there after {:.0} ms", wins.len(), listed.as_secs_f32() * 1000.0, t0.elapsed().as_secs_f32() * 1000.0));
+        }
+        crate::input::alt_done();
+        for c in later { self.handle(c); }
+        Ok(())
+    }
+
+    /// Go to a window without showing anything but the usual change of the desktop.
+    fn jump(&mut self, h: isize, desk: Option<usize>, cur: usize) -> Result<(), String> {
+        self.last_jump = Some(h);
+        if let Some(d) = desk.filter(|&d| d != cur) { self.land = Some(h); let r = self.go_inner(d, false); self.land = None; r?; }
+        if SWITCHES.load(Ordering::SeqCst) == 0 { bring(h); }
+        Ok(())
+    }
+
+    pub fn overview(&mut self) -> Result<(), String> { self.show(None).or_else(|e| { crate::config::log(&format!("overview failed ({e}), opening Task View")); crate::input::task_view(); Ok(()) }) }
+
+    /// The overview, or the carousel of Alt+Tab.
+    fn show(&mut self, switch: Option<crate::overview::Switch>) -> Result<(), String> {
         self.prime = None;
         self.vd.wait_native();
         if self.anim.as_ref().is_none_or(|a| a.outdated()) { self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); self.apply_settings(); }
-        let Some(mut anim) = self.anim.take() else { crate::input::task_view(); return Ok(()) };
+        let mut anim = self.anim.take().ok_or("no animator")?;
         let from = self.vd.current_id()?;
         let (mut audio, sound, desks) = (self.audio.take(), self.cfg.sound.clone(), self.vd.count().unwrap_or(1));
-        let mut env = crate::overview::Env { vd: &self.vd, cfg: &self.cfg, rx: self.rx.as_ref(), stuck: &self.stuck, sound: &mut |s| {
+        let own = &crate::carousel::presets()[crate::carousel::index(&self.cfg.carousel.style)]; let own = Some(own).filter(|p| self.cfg.carousel.own_sound && !p.sound.is_empty() && sound.pack != "off");
+        let mut env = crate::overview::Env { switch, vd: &self.vd, cfg: &self.cfg, rx: self.rx.as_ref(), stuck: &self.stuck, sound: &mut |s| {
             use crate::overview::Snd::*;
-            let ev = match s { Open(ms) if Audio::travels(&sound.pack) => AnimEvent::Start { ms, dir: 1 }, Open(_) | Drop => AnimEvent::Tick { step: 1, total: 2, dir: 1 }, Step(d) => AnimEvent::Tick { step: 1, total: 2, dir: d }, Close(d) => AnimEvent::Land { dir: d } };
+            if let (Ring(d), Some(p)) = (&s, own) {
+                let ev = if Audio::travels(&p.sound) { AnimEvent::Land { dir: *d } } else { AnimEvent::Tick { step: 1, total: 2, dir: *d } };
+                Self::snd(&mut audio, &SoundCfg { pack: p.sound.clone(), pitch: sound.pitch + p.pitch, ticks: true, ..sound.clone() }, &ev, 0, desks.saturating_sub(1)); return;
+            }
+            let ev = match s { Open(ms) if Audio::travels(&sound.pack) => AnimEvent::Start { ms, dir: 1 }, Open(_) | Drop => AnimEvent::Tick { step: 1, total: 2, dir: 1 }, Step(d) | Ring(d) => AnimEvent::Tick { step: 1, total: 2, dir: d }, Close(d) => AnimEvent::Land { dir: d } };
             Self::snd(&mut audio, &sound, &ev, 0, desks.saturating_sub(1));
         } };
         let r = crate::overview::run(&mut anim, &mut env);
@@ -443,7 +533,7 @@ impl Worker {
                 if SWITCHES.load(Ordering::SeqCst) == 0 && self.vd.current_id()? != from { self.launch_if_empty(self.vd.current()?); }
                 for c in later { self.handle(c); }
             }
-            Err(e) => { crate::config::log(&format!("overview failed ({e}), opening Task View")); crate::input::task_view(); }
+            Err(e) => return Err(e),
         }
         Ok(())
     }
@@ -585,5 +675,8 @@ mod tests {
         assert_eq!(coalesce(vec![Goto(3)]), vec![Goto(3)]);             // a single press keeps its back-and-forth meaning
         assert_eq!(coalesce(vec![Goto(1), Move(2), Goto(0)]), vec![Goto(1), Move(2), Goto(0)]); // moves are never dropped
         assert_eq!(coalesce(vec![Warm]), vec![Warm]);
+        // Tab twice under one Alt is two windows on; two quick Alt+Tabs are there and back
+        assert_eq!(coalesce(vec![Warm, AltTab(1, 7), AltTab(1, 7), AltTab(-1, 7)]), vec![AltTab(1, 7)]);
+        assert_eq!(coalesce(vec![AltTab(1, 7), AltTab(1, 9)]), vec![AltTab(1, 7), AltTab(1, 9)]);
     }
 }

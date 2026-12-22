@@ -87,6 +87,7 @@ fn client(file: File) {
             "move" => worker::send(Cmd::Move(n)),
             "preview" => worker::send(Cmd::Preview),
             "overview" => worker::send(Cmd::Overview),
+            "carousel" => worker::send(Cmd::TryCarousel),
             "rename" => worker::send(Cmd::Rename(n, v["name"].as_str().unwrap_or("").to_string())),
             "play_sound" => worker::send(Cmd::PlaySound(v["pack"].as_str().unwrap_or("detent").to_string())),
             "pause" => { worker::PAUSED.store(v["on"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::SeqCst); }

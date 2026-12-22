@@ -35,6 +35,7 @@ public sealed class HomePage : Page
             b.Children.Add(new StylePicker());
             b.Children.Add(Ui.Section("Quick settings"));
             b.Children.Add(new Columns(
+                CarouselPage.AltTab(),
                 Ui.Card("\uE7E8", "Engine", "Hotkeys, animations and sounds. Turn off to hand Win+number back to Windows.", Ui.Toggle(c.EngineEnabled, v => { c.EngineEnabled = v; AppState.Save(); })),
                 Ui.Card("\uE7F8", "Animation", "How desktops switch.", Ui.Combo(["Hyprdows (drawn by the GPU)", "Windows native", "Off (instant)"], c.Animation.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { c.Animation.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 260)),
                 Ui.Card("\uE767", "Sound pack", "Switch sounds.", Ui.Combo([.. SoundPage.All.Select(p => p.name)], Array.FindIndex(SoundPage.All, p => p.id == c.Sound.Pack), i => { c.Sound.Pack = SoundPage.All[i].id; AppState.Save(); }, 260)),
