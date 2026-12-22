@@ -36,12 +36,12 @@ public sealed class AnimationPage : Page
         var a = AppState.Cfg.Animation;
         Content = Ui.Page("Animation", "Animation", "Hyprland-style: moving 1 → 3 slides through 2 in one continuous motion, fastest at the middle, along the curve you draw.", b =>
         {
-            b.Children.Add(Ui.Card("", "Mode", "Hyprdows draws its own GPU slide. Windows native uses the built-in animation (steps through each desktop).",
+            b.Children.Add(Ui.Card("\uE7F8", "Mode", "Hyprdows draws its own GPU slide. Windows native uses the built-in animation (steps through each desktop).",
                 Ui.Combo(["Hyprdows (GPU slide-through)", "Windows native", "Off (instant)"], a.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { a.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 270)));
-            b.Children.Add(Ui.Card("", "Direction", "Horizontal like Hyprland's default, or vertical.", Ui.Combo(["Slide horizontal", "Slide vertical"], a.Style == "slidevert" ? 1 : 0, i => { a.Style = i == 1 ? "slidevert" : "slide"; AppState.Save(); })));
-            b.Children.Add(Ui.Card("", "Duration", "Base time for one desktop. Hyprland's feel is ~300 ms.", Ui.Slider(80, 1200, a.DurationMs, 10, v => $"{v:0} ms", v => { a.DurationMs = (int)v; AppState.Save(); UpdateInfo(); }, out _)));
-            b.Children.Add(Ui.Card("", "Slide through intermediate desktops", "Show desktop 2 flying past when you jump 1 → 3. Off = one direct slide.", Ui.Toggle(a.PassThru(), v => { a.PassThrough = v; if (_dist != null) _dist.IsEnabled = v; AppState.Save(); UpdateInfo(); })));
-            b.Children.Add(Ui.Card("", "Extra time per desktop passed", "Longer jumps take a little longer so the fly-by stays readable.", Ui.Slider(0, 1, a.DistanceScale, 0.05, v => $"+{v * 100:0}%", v => { a.DistanceScale = (float)v; AppState.Save(); UpdateInfo(); }, out _dist)));
+            b.Children.Add(Ui.Card("\uE72A", "Direction", "Horizontal like Hyprland's default, or vertical.", Ui.Combo(["Slide horizontal", "Slide vertical"], a.Style == "slidevert" ? 1 : 0, i => { a.Style = i == 1 ? "slidevert" : "slide"; AppState.Save(); })));
+            b.Children.Add(Ui.Card("\uE916", "Duration", "Base time for one desktop. Hyprland's feel is ~300 ms.", Ui.Slider(80, 1200, a.DurationMs, 10, v => $"{v:0} ms", v => { a.DurationMs = (int)v; AppState.Save(); UpdateInfo(); }, out _)));
+            b.Children.Add(Ui.Card("\uE8B4", "Slide through intermediate desktops", "Show desktop 2 flying past when you jump 1 → 3. Off = one direct slide.", Ui.Toggle(a.PassThru(), v => { a.PassThrough = v; if (_dist != null) _dist.IsEnabled = v; AppState.Save(); UpdateInfo(); })));
+            b.Children.Add(Ui.Card("\uE9E9", "Extra time per desktop passed", "Longer jumps take a little longer so the fly-by stays readable.", Ui.Slider(0, 1, a.DistanceScale, 0.05, v => $"+{v * 100:0}%", v => { a.DistanceScale = (float)v; AppState.Save(); UpdateInfo(); }, out _dist)));
             _dist.IsEnabled = a.PassThrough;
 
             b.Children.Add(Ui.Section("Curve"));
@@ -64,7 +64,7 @@ public sealed class AnimationPage : Page
                 _strip.Children.Add(tile);
             }
             var right = new StackPanel { Spacing = 10, Children = { new TextBlock { Text = "Live preview: 1 → 3 → 1", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] }, screen, _info, new TextBlock { Text = "Presets", Margin = new Thickness(0, 8, 0, 0), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] }, presets,
-                Ui.Btn("Preview on screen", () => AppState.Engine.Send(new { cmd = "preview" }), "", true) } };
+                Ui.Btn("Preview on screen", () => AppState.Engine.Send(new { cmd = "preview" }), "\uE768", true) } };
             var grid = new Grid { ColumnSpacing = 32, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { _editor, right } };
             Grid.SetColumn(right, 1);
             b.Children.Add(grid);

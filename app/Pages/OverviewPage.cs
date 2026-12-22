@@ -48,11 +48,11 @@ public sealed class OverviewPage : Page
             b.Children.Add(Ui.Section("Desktops"));
             b.Children.Add(new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = new Grid { Padding = new Thickness(10, 10, 10, 16), Children = { _strip } } });
             b.Children.Add(Ui.Section("Quick settings"));
-            b.Children.Add(Ui.Card("", "Engine", "Hotkeys, animations and sounds. Turn off to hand Win+number back to Windows.", Ui.Toggle(c.EngineEnabled, v => { c.EngineEnabled = v; AppState.Save(); })));
-            b.Children.Add(Ui.Card("", "Animation", "How desktops switch.", Ui.Combo(["Hyprdows (GPU slide-through)", "Windows native", "Off (instant)"], c.Animation.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { c.Animation.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 260)));
-            b.Children.Add(Ui.Card("", "Sound pack", "Switch sounds.", Ui.Combo(["Detent", "Glass", "Air", "Pebble", "Off"], Array.IndexOf(new[] { "detent", "glass", "air", "pebble", "off" }, c.Sound.Pack), i => { c.Sound.Pack = new[] { "detent", "glass", "air", "pebble", "off" }[i]; AppState.Save(); }, 260)));
-            b.Children.Add(Ui.Card("", "Preview the animation", "Switches to the next desktop with your current animation, then back.", Ui.Btn("Preview switch", () => AppState.Engine.Send(new { cmd = "preview" }), "", true)));
-            b.Children.Add(Ui.Card("", "Test the sound", "Plays the selected pack once (tick, then landing). Nothing switches.", Ui.Btn("Play sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = c.Sound.Pack }), "")));
+            b.Children.Add(Ui.Card("\uE7E8", "Engine", "Hotkeys, animations and sounds. Turn off to hand Win+number back to Windows.", Ui.Toggle(c.EngineEnabled, v => { c.EngineEnabled = v; AppState.Save(); })));
+            b.Children.Add(Ui.Card("\uE7F8", "Animation", "How desktops switch.", Ui.Combo(["Hyprdows (GPU slide-through)", "Windows native", "Off (instant)"], c.Animation.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { c.Animation.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 260)));
+            b.Children.Add(Ui.Card("\uE767", "Sound pack", "Switch sounds.", Ui.Combo(["Detent", "Glass", "Air", "Pebble", "Off"], Array.IndexOf(new[] { "detent", "glass", "air", "pebble", "off" }, c.Sound.Pack), i => { c.Sound.Pack = new[] { "detent", "glass", "air", "pebble", "off" }[i]; AppState.Save(); }, 260)));
+            b.Children.Add(Ui.Card("\uE7F8", "Preview the animation", "Switches to the next desktop with your current animation, then back.", Ui.Btn("Preview switch", () => AppState.Engine.Send(new { cmd = "preview" }), "\uE8AB", true)));
+            b.Children.Add(Ui.Card("\uE767", "Test the sound", "Plays the selected pack once (tick, then landing). Nothing switches.", Ui.Btn("Play sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = c.Sound.Pack }), "\uE768")));
         });
         Loaded += (_, _) => { AppState.Engine.Changed += Refresh; Refresh(); };
         Unloaded += (_, _) => AppState.Engine.Changed -= Refresh;

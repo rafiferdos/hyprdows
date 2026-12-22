@@ -11,7 +11,7 @@ public sealed class DesktopsPage : Page
         {
             var nb = new NumberBox { Value = c.Desktops, Minimum = 1, Maximum = 9, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 130 };
             nb.ValueChanged += (_, e) => { if (double.IsNaN(e.NewValue)) return; c.Desktops = (int)e.NewValue; Config.FillShortcuts(c.Shortcuts, c.Desktops); AppState.Save(); App.Main!.Show(new DesktopsPage()); };
-            b.Children.Add(Ui.Card("", "Desktop count", "Highest N bound to Win+N. Windows keeps your extra desktops either way.", nb));
+            b.Children.Add(Ui.Card("\uE7F4", "Desktop count", "Highest N bound to Win+N. Windows keeps your extra desktops either way.", nb));
             b.Children.Add(Ui.Section("Per desktop"));
             var names = AppState.Status?.Names ?? [];
             for (int i = 1; i <= c.Desktops; i++)
@@ -25,8 +25,8 @@ public sealed class DesktopsPage : Page
                 {
                     var pk = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(App.Main!.AppWindow.Id) { FileTypeFilter = { ".exe", ".lnk" } };
                     var f = await pk.PickSingleFileAsync(); if (f != null) cmd.Text = f.Path;
-                }, "");
-                b.Children.Add(Ui.Card("", $"Desktop {n}", "Name · launch-on-empty app",
+                }, "\uE838");
+                b.Children.Add(Ui.Card("\uE7F4", $"Desktop {n}", "Name · launch-on-empty app",
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { name, cmd, browse } }));
             }
         });

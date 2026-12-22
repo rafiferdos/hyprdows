@@ -6,11 +6,11 @@ public sealed class SoundPage : Page
 {
     static readonly (string id, string name, string desc, string glyph)[] Packs =
     {
-        ("detent", "Detent", "A soft mechanical notch per desktop you pass, then a warm landing thock. The default.", ""),
-        ("glass", "Glass", "Bright, quick glass-bell ticks with a longer shimmering landing.", ""),
-        ("air", "Air", "A fine band-limited whoosh that follows the motion.", ""),
-        ("pebble", "Pebble", "Tiny pitch-dropping pops, like pebbles on water.", ""),
-        ("off", "Off", "No sounds.", ""),
+        ("detent", "Detent", "A soft mechanical notch per desktop you pass, then a warm landing thock. The default.", "\uE767"),
+        ("glass", "Glass", "Bright, quick glass-bell ticks with a longer shimmering landing.", "\uE767"),
+        ("air", "Air", "A fine band-limited whoosh that follows the motion.", "\uE767"),
+        ("pebble", "Pebble", "Tiny pitch-dropping pops, like pebbles on water.", "\uE767"),
+        ("off", "Off", "No sounds.", "\uE74F"),
     };
 
     public SoundPage()
@@ -26,15 +26,15 @@ public sealed class SoundPage : Page
                 rb.Checked += (_, _) => { s.Pack = p.id; AppState.Save(); if (p.id != "off") AppState.Engine.Send(new { cmd = "play_sound", pack = p.id }); };
                 radios.Add(rb);
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                if (p.id != "off") row.Children.Add(Ui.Btn("Play", () => AppState.Engine.Send(new { cmd = "play_sound", pack = p.id }), ""));
+                if (p.id != "off") row.Children.Add(Ui.Btn("Play", () => AppState.Engine.Send(new { cmd = "play_sound", pack = p.id }), "\uE768"));
                 row.Children.Add(rb);
                 b.Children.Add(Ui.Card(p.glyph, p.name, p.desc, row));
             }
             b.Children.Add(Ui.Section("Tuning"));
-            b.Children.Add(Ui.Card("", "Volume", "Kept restrained by default so the sound never startles.", Ui.Slider(0, 1, s.Volume, 0.01, v => $"{v * 100:0}%", v => { s.Volume = (float)v; AppState.Save(); }, out _)));
-            b.Children.Add(Ui.Card("", "Pitch", "Shifts the whole pack up or down, in semitones.", Ui.Slider(-12, 12, s.Pitch, 0.5, v => $"{v:+0.0;-0.0;0} st", v => { s.Pitch = (float)v; AppState.Save(); }, out _)));
-            b.Children.Add(Ui.Card("", "Tick per desktop passed", "Off = only the landing sound.", Ui.Toggle(s.Ticks, v => { s.Ticks = v; AppState.Save(); })));
-            b.Children.Add(Ui.Card("", "Stereo direction", "Sound pans left or right with the direction of travel.", Ui.Toggle(s.Pan, v => { s.Pan = v; AppState.Save(); })));
+            b.Children.Add(Ui.Card("\uE767", "Volume", "Kept restrained by default so the sound never startles.", Ui.Slider(0, 1, s.Volume, 0.01, v => $"{v * 100:0}%", v => { s.Volume = (float)v; AppState.Save(); }, out _)));
+            b.Children.Add(Ui.Card("\uE9E9", "Pitch", "Shifts the whole pack up or down, in semitones.", Ui.Slider(-12, 12, s.Pitch, 0.5, v => $"{v:+0.0;-0.0;0} st", v => { s.Pitch = (float)v; AppState.Save(); }, out _)));
+            b.Children.Add(Ui.Card("\uE8C8", "Tick per desktop passed", "Off = only the landing sound.", Ui.Toggle(s.Ticks, v => { s.Ticks = v; AppState.Save(); })));
+            b.Children.Add(Ui.Card("\uE7F5", "Stereo direction", "Sound pans left or right with the direction of travel.", Ui.Toggle(s.Pan, v => { s.Pan = v; AppState.Save(); })));
         });
     }
 }
