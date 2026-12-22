@@ -13,6 +13,7 @@ use windows::Foundation::Collections::IVector;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced");
 /// registry value and setting id; 0 = windows of all desktops, 1 or missing = only the current desktop
@@ -98,10 +99,14 @@ pub fn child(to: [u32; 2]) -> Result<()> {
             if list.Size()? != 2 { return Err(windows::Win32::Foundation::E_UNEXPECTED.into()); }
             let name = HSTRING::from("Value");
             set(item.as_raw(), std::mem::transmute_copy(&name), list.GetAt(to.min(1))?.as_raw()).ok()?;
+            std::mem::forget((item, list)); // the component still works on them in the background, and crashes if they are gone
         }
-        std::thread::sleep(std::time::Duration::from_millis(400)); // it is applied in the background
-        // did it do what we think it does?
-        if OPTIONS.iter().zip(to).any(|(o, v)| read(o.0).unwrap_or(1) != v) { return Err(windows::Win32::Foundation::E_UNEXPECTED.into()); }
+        // it is applied in the background: did it do what we think it does?
+        let ok = (0..60).any(|_| { std::thread::sleep(std::time::Duration::from_millis(50)); OPTIONS.iter().zip(to).all(|(o, v)| read(o.0).unwrap_or(1) == v) });
+        if !ok { return Err(windows::Win32::Foundation::E_UNEXPECTED.into()); }
+        std::thread::sleep(std::time::Duration::from_millis(300)); // Explorer is told after the value is written
+        // no orderly exit: unloading the component while its threads still run crashed one time in eight
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
         Ok(())
     }
 }
