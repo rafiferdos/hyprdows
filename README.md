@@ -63,7 +63,13 @@ A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls
   <img src="docs/img/setting-pictures.gif" alt="Behavior page: each setting plays a small animation of desktops showing what it does" width="720">
 </p>
 
-<p align="center"><sub>Each picture follows the setting's current value. The Animation page previews your curve with the same easing solver the engine uses: drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
+<p align="center"><sub>Each picture follows the setting's current value. Point at a row to replay its picture.</sub></p>
+
+<p align="center">
+  <img src="docs/img/app-curve.png" alt="Curve editor with two draggable handles and presets" width="640">
+</p>
+
+<p align="center"><sub>The Animation page previews your curve with the same easing solver the engine uses: drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
 
 <details>
 <summary><b>More screenshots</b> (Shortcuts, Sound, Desktops, Behavior, General)</summary>
