@@ -3,9 +3,11 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.1" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False"/>
-    <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
-                    IsPaneToggleButtonVisible="False" OpenPaneLength="232" CompactPaneLength="52" SelectionChanged="OnNav">
+    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.2" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" PaneToggleRequested="OnPaneToggle"/>
+    <!-- wide: sidebar; medium: icon rail; narrow: hidden behind the title bar's menu button -->
+    <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Auto" CompactModeThresholdWidth="640" ExpandedModeThresholdWidth="920"
+                    IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
+                    OpenPaneLength="220" CompactPaneLength="48" SelectionChanged="OnNav" DisplayModeChanged="OnDisplayMode">
       <ContentControl x:Name="Host" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     </NavigationView>
   </Grid>

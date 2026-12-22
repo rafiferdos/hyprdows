@@ -18,7 +18,7 @@ public sealed class SetupPage : Page
     {
         _done = Ui.Btn("Apply and finish", Apply, "\uE73E", true);
         _done.IsEnabled = false;
-        Content = Ui.Page("Setup", "Setup check", "Shortcuts that already mean something on this PC, and what Hyprdows should do about each.", b =>
+        Content = Ui.Page("Setup check", "Shortcuts that already mean something on this PC, and what Hyprdows should do about each.", b =>
         {
             b.Children.Add(_list);
             b.Children.Add(Ui.Card("\uE946", "What this can't see", "Windows does not let one app list another app's keyboard hooks. Also, Windows never delivers hotkeys to Hyprdows while an app running as administrator has focus."));
@@ -55,7 +55,16 @@ public sealed class SetupPage : Page
                 box = Ui.Combo(options.ToArray(), 0, _ => { }, 260);
                 _choices.Add((c, box));
             }
-            _list.Children.Add(Ui.Card("\uE7BA", c.Title, desc, box));
+            FrameworkElement? choice = box;
+            if (box != null)
+            {
+                // the keys in question, drawn: the first one and how many more share this answer
+                var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Keys(c.Items[0].Keys) } };
+                if (c.Items.Count > 1) keys.Children.Add(new TextBlock { Text = $"+{c.Items.Count - 1} more", Style = Ui.Themed("SecondaryText"), VerticalAlignment = VerticalAlignment.Center });
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, c.Title);
+                choice = new Wrap(keys, box) { Gap = 12 };
+            }
+            _list.Children.Add(Ui.Card("\uE7BA", c.Title.Replace("Grave", "`"), desc, choice));
         }
         _done.IsEnabled = true;
     }

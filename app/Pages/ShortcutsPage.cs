@@ -47,30 +47,41 @@ public sealed class ShortcutsPage : Page
         string? key = s.Keys.Length == 0 ? null : s.Keys.Split('+').Last();
         ToggleButton T(string n) => new ToggleButton { Content = n, IsChecked = mods.Contains(n, StringComparer.OrdinalIgnoreCase), MinWidth = 72 };
         var tw = T("Win"); var ts = T("Shift"); var tc = T("Ctrl"); var ta = T("Alt");
-        var keyText = new TextBlock { Text = key ?? "Press a key", FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+        var caps = new Border { MinHeight = 32, HorizontalAlignment = HorizontalAlignment.Center };
         var warn = new TextBlock { Style = Ui.Themed("CautionText"), TextWrapping = TextWrapping.Wrap };
         string Build() => string.Join("+", new[] { tw.IsChecked == true ? "Win" : null, tc.IsChecked == true ? "Ctrl" : null, ta.IsChecked == true ? "Alt" : null, ts.IsChecked == true ? "Shift" : null, key }.Where(x => x != null));
-        void Update() { warn.Text = Warn(s, Build()) ?? ""; }
+        void Update()
+        {
+            warn.Text = Warn(s, Build()) ?? "";
+            caps.Child = key == null ? new TextBlock { Text = "Press a key", FontSize = 20 } : Ui.Keys(Build());
+        }
+        Update();
         foreach (var t in new[] { tw, ts, tc, ta }) { t.Checked += (_, _) => Update(); t.Unchecked += (_, _) => Update(); }
         var panel = new StackPanel { Spacing = 14, Width = 380, Children = {
             new TextBlock { Text = "Choose modifiers, then press the main key.", Style = Ui.Themed("SecondaryText") },
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Children = { tw, ts, tc, ta } },
-            new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Style = Ui.Themed("KeyBox"), Child = keyText },
+            new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Style = Ui.Themed("KeyBox"), Child = caps },
             warn } };
         var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", SecondaryButtonText = "Turn off", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = key != null, DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
         dlg.PreviewKeyDown += (_, e) =>
         {
             var n = KeyName(e.Key); if (n == null) return;
-            key = n; keyText.Text = n; dlg.IsPrimaryButtonEnabled = true; Update(); e.Handled = true;
+            key = n; dlg.IsPrimaryButtonEnabled = true; Update(); e.Handled = true;
         };
         var result = await dlg.ShowAsync();
         if (result == ContentDialogResult.None) return;
-        s.Keys = result == ContentDialogResult.Primary ? Build() : ""; btn.Content = s.Keys.Length == 0 ? "Off" : s.Keys; AppState.Save();
+        s.Keys = result == ContentDialogResult.Primary ? Build() : ""; Label(btn, s); AppState.Save();
+    }
+
+    static void Label(Button btn, Shortcut s)
+    {
+        btn.Content = Ui.Keys(s.Keys);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, $"{Friendly(s.Action)}: {(s.Keys.Length == 0 ? "off" : s.Keys)}. Change");
     }
 
     public ShortcutsPage()
     {
-        Content = Ui.Page("Shortcuts", "Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
+        Content = Ui.Page("Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
         {
             b.Children.Add(Ui.Card("\uE777", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P, Win+Shift+←/→ and the scratchpad keys (Win+Shift+X, Win+Shift+`).", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "\uE777")));
             static string GroupOf(Shortcut s) => s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
@@ -79,11 +90,14 @@ public sealed class ShortcutsPage : Page
                 var items = AppState.Cfg.Shortcuts.Where(s => GroupOf(s) == group).ToList();
                 if (items.Count == 0) continue;
                 b.Children.Add(Ui.Section(group));
+                var cards = new Columns();
+                b.Children.Add(cards);
                 foreach (var s in items)
                 {
-                    var btn = new Button { Content = s.Keys.Length == 0 ? "Off" : s.Keys, MinWidth = 170 };
+                    var btn = new Button { MinWidth = 150 };
+                    Label(btn, s);
                     var sc = s; btn.Click += async (_, _) => await Capture(sc, btn);
-                    b.Children.Add(Ui.Card("\uE765", Friendly(s.Action), "", btn));
+                    cards.Children.Add(Ui.Card("\uE765", Friendly(s.Action), "", btn));
                 }
             }
         });

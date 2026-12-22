@@ -14,23 +14,35 @@ public sealed partial class MainWindow : Window
         SystemBackdrop = new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 800));
-        var da = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
-        AppWindow.Move(new Windows.Graphics.PointInt32(da.WorkArea.X + (da.WorkArea.Width - 1180) / 2, da.WorkArea.Y + (da.WorkArea.Height - 800) / 2));
+        // AppWindow works in physical pixels, so the sizes are scaled for the display and kept inside it
+        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        int w = Math.Min((int)(1180 * scale), area.Width), h = Math.Min((int)(800 * scale), area.Height);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = (int)(480 * scale);
+            presenter.PreferredMinimumHeight = (int)(560 * scale);
+        }
         Title = "Hyprdows";
         Closed += (_, _) => AppState.FlushNow();
         ApplyTheme();
         Host.ContentTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 28 } };
         foreach (var (tab, _, _, _) in Ui.Tabs)
         {
-            if (tab == "Setup") continue; // first run and General only
-            var item = new NavigationViewItem { Tag = tab, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ui.Tile(tab, 28), new TextBlock { Text = tab, VerticalAlignment = VerticalAlignment.Center } } } };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, tab);
+            var item = new NavigationViewItem { Tag = tab, Content = tab, Icon = Ui.TabIcon(tab) };
             (tab == "General" ? Nav.FooterMenuItems : Nav.MenuItems).Add(item);
         }
         if (AppState.Cfg.Onboarded) Nav.SelectedItem = Nav.MenuItems[0];
         else Show(new SetupPage());
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDpiForWindow(nint hwnd);
+
+    void OnDisplayMode(NavigationView sender, NavigationViewDisplayModeChangedEventArgs e) =>
+        AppTitleBar.IsPaneToggleButtonVisible = e.DisplayMode != NavigationViewDisplayMode.Expanded;
+
+    void OnPaneToggle(TitleBar sender, object e) => Nav.IsPaneOpen = !Nav.IsPaneOpen;
 
     public void ApplyTheme()
     {

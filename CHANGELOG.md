@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 (unreleased)
+- Every page fills the window: two columns when wide, one column when narrow, with the sidebar collapsing to icons or a menu button.
+- Settings are easier to read: small animated pictures show what each behavior, sound and rule setting does, and shortcuts are drawn as keys.
+- The animation preview sits at the top, follows the chosen mode and direction, and plays once instead of looping.
+- Calmer look: plain page titles and colored icons replace the gradient banners and icon squares.
+- The window opens at the right size on scaled displays and has a minimum size.
+
 ## 2.1.1
 - Picking Light or Dark in the app (different from Windows) no longer leaves white text on white: desktop cards, hints, the curve editor and dialogs now follow the chosen theme.
 

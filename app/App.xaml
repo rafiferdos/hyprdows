@@ -17,16 +17,20 @@
           <Setter.Value>
             <ControlTemplate TargetType="local:SettingCard">
               <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="18,12" MinHeight="68">
-                <Grid ColumnSpacing="16">
+                <Grid ColumnSpacing="16" VerticalAlignment="Center">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <FontIcon Glyph="{TemplateBinding Glyph}" FontSize="20" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <FontIcon x:Name="Icon" Glyph="{TemplateBinding Glyph}" FontSize="20" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                  <Border x:Name="ArtHost" VerticalAlignment="Center"/>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{TemplateBinding Title}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    <TextBlock Text="{TemplateBinding Description}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{TemplateBinding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="Desc" Text="{TemplateBinding Description}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ContentPresenter Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                  <ContentPresenter x:Name="Slot" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                 </Grid>
               </Border>
             </ControlTemplate>
@@ -36,10 +40,18 @@
       <!-- colours set from code go through these: Application.Current.Resources follows the Windows theme, not the one picked in the app -->
       <Style x:Key="SecondaryText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
       <Style x:Key="CautionText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}"/></Style>
-      <Style x:Key="DeskNum" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>
-      <Style x:Key="DeskNumCurrent" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/></Style>
+      <Style x:Key="AccentText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
+      <Style x:Key="OnAccentText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/></Style>
       <Style x:Key="Panel" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/></Style>
-      <Style x:Key="PanelCurrent" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/></Style>
+      <Style x:Key="Keycap" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}"/>
+        <Setter Property="BorderThickness" Value="1,1,1,2"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="7,1,7,2"/><Setter Property="MinWidth" Value="24"/>
+      </Style>
+      <!-- the small "mini desktops" pictures -->
+      <Style x:Key="MiniTile" TargetType="Border"><Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/></Style>
+      <Style x:Key="MiniFrame" TargetType="Border"><Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="BorderThickness" Value="2"/><Setter Property="CornerRadius" Value="5"/></Style>
+      <Style x:Key="MiniWindow" TargetType="Border"><Setter Property="Background" Value="{ThemeResource TextFillColorTertiaryBrush}"/><Setter Property="CornerRadius" Value="2"/></Style>
+      <Style x:Key="MiniWindowFocus" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="CornerRadius" Value="2"/></Style>
       <Style x:Key="KeyBox" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/></Style>
       <Style x:Key="CurveLine" TargetType="Path"><Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>
       <Style x:Key="HandleLine" TargetType="Line"><Setter Property="Stroke" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>

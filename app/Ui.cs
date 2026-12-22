@@ -1,5 +1,6 @@
 using System.Numerics;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 namespace Hyprdows;
@@ -7,47 +8,42 @@ namespace Hyprdows;
 /// Small builders so pages stay readable and every page shares the same look and entrance animation.
 public static class Ui
 {
-    /// One table drives the sidebar tiles and the page headers. Colors are dark enough for white text (4.5:1).
-    public static readonly (string Tab, string Glyph, uint From, uint To)[] Tabs =
+    /// The sidebar, in order. Each tab has its own icon colour: a deeper one on light backgrounds, a brighter one on dark.
+    public static readonly (string Tab, string Glyph, uint Light, uint Dark)[] Tabs =
     {
-        ("Overview", "\uE80F", 0x3B5BDB, 0x7048E8), ("Shortcuts", "\uE765", 0xC2410C, 0xBE185D), ("Animation", "\uE768", 0x0F766E, 0x15803D),
-        ("Sound", "\uE767", 0xA21CAF, 0x6D28D9), ("Desktops", "\uE7F4", 0x0369A1, 0x4338CA), ("Behavior", "\uE9E9", 0x9D174D, 0xB91C1C),
-        ("Rules", "\uE71D", 0x3F6212, 0x0F766E),
-        ("General", "\uE713", 0x334155, 0x52525B), ("Setup", "\uE73E", 0xB45309, 0x9A3412),
+        ("Overview", "\uE80F", 0x3B5BDB, 0x91A7FF), ("Shortcuts", "\uE765", 0xC2410C, 0xFFA94D), ("Animation", "\uE768", 0x0F766E, 0x38D9A9),
+        ("Sound", "\uE767", 0xA21CAF, 0xE599F7), ("Desktops", "\uE7F4", 0x0369A1, 0x74C0FC), ("Behavior", "\uE9E9", 0xBE123C, 0xFF8787),
+        ("Rules", "\uE71D", 0x3F6212, 0xA9E34B), ("General", "\uE713", 0x475569, 0xCED4DA),
     };
     static readonly bool HighContrast = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
     static Windows.UI.Color Rgb(uint c) => Windows.UI.Color.FromArgb(255, (byte)(c >> 16), (byte)(c >> 8), (byte)c);
 
-    static Brush Gradient(string tab)
+    /// The coloured glyph for a tab. High Contrast keeps the system's own colour.
+    public static FontIcon TabIcon(string tab)
     {
         var t = Tabs.First(x => x.Tab == tab);
-        if (HighContrast) return (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        return new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1),
-            GradientStops = { new GradientStop { Color = Rgb(t.From), Offset = 0 }, new GradientStop { Color = Rgb(t.To), Offset = 1 } } };
+        var icon = new FontIcon { Glyph = t.Glyph };
+        if (HighContrast) return icon;
+        void Paint() => icon.Foreground = new SolidColorBrush(Rgb(icon.ActualTheme == ElementTheme.Light ? t.Light : t.Dark));
+        icon.Loaded += (_, _) => Paint();
+        icon.ActualThemeChanged += (_, _) => Paint();
+        return icon;
     }
 
-    static Brush OnGradient(byte alpha = 255) => HighContrast ? (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(alpha, 255, 255, 255));
-
-    public static Border Tile(string tab, double size)
+    public static ScrollViewer Page(string title, string subtitle, Action<StackPanel> build)
     {
-        var glyph = Tabs.First(x => x.Tab == tab).Glyph;
-        return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 4), Background = Gradient(tab), Child = new FontIcon { Glyph = glyph, FontSize = size / 2, Foreground = OnGradient() } };
-    }
-
-    public static ScrollViewer Page(string tab, string title, string subtitle, Action<StackPanel> build)
-    {
-        var body = new StackPanel { Spacing = 8, MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Left };
-        var header = new Border
-        {
-            Background = Gradient(tab), CornerRadius = new CornerRadius(12), Padding = new Thickness(24, 18, 24, 20), Margin = new Thickness(0, 4, 0, 10), Width = double.NaN,
-            Child = new StackPanel { Spacing = 4, Children = {
-                new TextBlock { Text = title, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Foreground = OnGradient() },
-                new TextBlock { Text = subtitle, Style = (Style)Application.Current.Resources["BodyTextBlockStyle"], Foreground = OnGradient(235), TextWrapping = TextWrapping.Wrap } } }
-        };
-        if (title.Length > 0) body.Children.Add(header);
+        // stretched up to a readable width: every page is equally wide, whatever is on it
+        var body = new StackPanel { Spacing = 8, MaxWidth = 1200 };
+        if (title.Length > 0)
+            body.Children.Add(new StackPanel { Spacing = 2, Margin = new Thickness(0, 4, 0, 10), Children = {
+                new TextBlock { Text = title, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] },
+                new TextBlock { Text = subtitle, Style = Themed("SecondaryText"), TextWrapping = TextWrapping.Wrap } } });
         build(body);
         Stagger(body.Children);
-        return new ScrollViewer { Content = new Grid { Padding = new Thickness(40, 8, 40, 40), Children = { body } } };
+        var host = new Grid { Children = { body } };
+        var page = new ScrollViewer { Content = host };
+        page.SizeChanged += (_, e) => host.Padding = e.NewSize.Width < 640 ? new Thickness(16, 8, 16, 24) : new Thickness(32, 8, 32, 40);
+        return page;
     }
 
     // A DispatcherQueueTimer is not kept alive by the dispatcher: if nothing references it the GC collects it before it ticks.
@@ -83,12 +79,34 @@ public static class Ui
 
     public static TextBlock Section(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(2, 14, 0, 2) };
 
-    public static SettingCard Card(string glyph, string title, string desc, UIElement? content = null)
+    /// A shortcut drawn as keys on a keyboard ("Win+Shift+1").
+    public static StackPanel Keys(string keys)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(row, keys.Length == 0 ? "Off" : keys);
+        if (keys.Length == 0) { row.Children.Add(new TextBlock { Text = "Off", Style = Themed("SecondaryText") }); return row; }
+        foreach (var k in keys.Split('+'))
+        {
+            var label = k switch { "Grave" => "`", "Left" => "\u2190", "Right" => "\u2192", "Up" => "\u2191", "Down" => "\u2193", "Minus" => "-", "Equals" => "=", "Comma" => ",", "Period" => ".", "Slash" => "/", "Semicolon" => ";", "Quote" => "'", "LBracket" => "[", "RBracket" => "]", "Backslash" => "\\", _ => k };
+            row.Children.Add(new Border { Style = Themed("Keycap"), Child = new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center } });
+        }
+        return row;
+    }
+
+    public static SettingCard Card(string glyph, string title, string desc, UIElement? content = null, MiniDesktops? art = null)
     {
         // screen readers: the control itself has no label of its own
         var control = content is StackPanel { Children.Count: > 0 } p && p.Children[0] is Microsoft.UI.Xaml.Controls.Slider first ? first : content;
-        if (control is ToggleSwitch or ComboBox or Microsoft.UI.Xaml.Controls.Slider or NumberBox) Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control, title);
-        return new() { Glyph = glyph, Title = title, Description = desc, Content = content };
+        if (control is ToggleSwitch or ComboBox or Microsoft.UI.Xaml.Controls.Slider or NumberBox) AutomationProperties.SetName(control, title);
+        var card = new SettingCard { Glyph = glyph, Title = title, Description = desc, Content = content, Art = art };
+        if (art != null)
+        {
+            // the picture replays on hover and whenever the value changes (the control's own handler has saved it by then)
+            card.PointerEntered += (_, _) => art.Play();
+            if (content is ToggleSwitch t) t.Toggled += (_, _) => art.Play();
+            if (content is ComboBox c) c.SelectionChanged += (_, _) => art.Play();
+        }
+        return card;
     }
 
     public static ToggleSwitch Toggle(bool v, Action<bool> on)
@@ -108,7 +126,7 @@ public static class Ui
 
     public static StackPanel Slider(double min, double max, double v, double step, Func<double, string> fmt, Action<double> on, out Slider slider)
     {
-        var s = new Slider { Minimum = min, Maximum = max, Value = v, StepFrequency = step, Width = 230, VerticalAlignment = VerticalAlignment.Center };
+        var s = new Slider { Minimum = min, Maximum = max, Value = v, StepFrequency = step, Width = 220, VerticalAlignment = VerticalAlignment.Center };
         var t = new TextBlock { Text = fmt(v), Width = 64, TextAlignment = Microsoft.UI.Xaml.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Style = Themed("SecondaryText") };
         s.ValueChanged += (_, e) => { t.Text = fmt(e.NewValue); on(e.NewValue); };
         slider = s;
