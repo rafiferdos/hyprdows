@@ -1,0 +1,16 @@
+[
+  {"id": "slide", "name": "Slide", "group": "Minimal", "desc": "Desktops side by side, like Hyprland. 1 to 3 flies past 2.", "pass": true, "curve": "hyprland", "ms": 320},
+  {"id": "slidevert", "name": "Slide up", "group": "Minimal", "desc": "The same slide, stacked vertically.", "pass": true, "curve": "hyprland", "ms": 320},
+  {"id": "fade", "name": "Fade", "group": "Minimal", "desc": "One desktop dissolves into the next. The calmest one.", "pass": false, "curve": "smooth", "ms": 260},
+  {"id": "slidefade", "name": "Slide and fade", "group": "Minimal", "desc": "A short nudge sideways while the next desktop fades in.", "pass": false, "curve": "hyprland", "ms": 300},
+  {"id": "parallax", "name": "Parallax", "group": "Minimal", "desc": "The next desktop glides over the old one, which moves slower and dims.", "pass": false, "curve": "glide", "ms": 620},
+  {"id": "zoom", "name": "Zoom", "group": "Minimal", "desc": "Fly into the next desktop, or back out of it.", "pass": false, "curve": "hyprland", "ms": 420},
+  {"id": "curtain", "name": "Curtain", "group": "Modern", "desc": "Five full-screen bars rise in sequence, then open upwards on the next desktop.", "pass": false, "curve": "cinematic", "ms": 1100},
+  {"id": "cards", "name": "Card deck", "group": "Modern", "desc": "Step back, see the desktops as cards, step into the next.", "pass": true, "curve": "cinematic", "ms": 700},
+  {"id": "iris", "name": "Circle reveal", "group": "Modern", "desc": "The next desktop opens in a circle from your pointer.", "pass": false, "curve": "smooth", "ms": 560},
+  {"id": "whip", "name": "Whip", "group": "Modern", "desc": "A fast camera pan, streaked with motion blur.", "pass": false, "curve": "cinematic", "ms": 420},
+  {"id": "cube", "name": "Cube", "group": "Fancy", "desc": "Desktops on the sides of a turning cube.", "pass": true, "curve": "smooth", "ms": 640},
+  {"id": "liquid", "name": "Liquid", "group": "Fancy", "desc": "A thick, glossy wave pours over the screen.", "pass": false, "curve": "smooth", "ms": 760},
+  {"id": "ripple", "name": "Water ripple", "group": "Fancy", "desc": "A drop lands at your pointer and the rings uncover the next desktop.", "pass": false, "curve": "linear", "ms": 850},
+  {"id": "glass", "name": "Ribbed glass", "group": "Fancy", "desc": "A pane of ribbed glass sweeps across and leaves the next desktop behind.", "pass": false, "curve": "smooth", "ms": 850}
+]

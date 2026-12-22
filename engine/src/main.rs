@@ -3,6 +3,8 @@ mod anim;
 mod audio;
 mod config;
 mod conflicts;
+mod curves;
+mod fx;
 mod input;
 mod ipc;
 mod osd;
@@ -143,9 +145,9 @@ fn selftest() -> i32 {
     let frame_ms = 1000.0 / hz as f32;
     for n in [0, 1, 2, start] { w.go_exact(n).unwrap(); }
     let (mut first, mut gap, mut frames) = (0f32, 0f32, u32::MAX);
-    for n in [a, start, a, start] { w.go_exact(n).unwrap(); first = first.max(w.last_stats.first_motion_ms); gap = gap.max(w.last_stats.worst_gap_ms); frames = frames.min(w.last_stats.frames); }
+    let (_, seen) = on_screen(&mut w, 6, |w| for n in [a, start, a, start] { std::thread::sleep(std::time::Duration::from_millis(300)); w.go_exact(n).unwrap(); first = first.max(w.last_stats.first_motion_ms); gap = gap.max(w.last_stats.worst_gap_ms); frames = frames.min(w.last_stats.frames); });
     check("motion starts quickly", first > 0.0 && first < 60.0, format!("worst first motion {first:.0} ms"));
-    check("no dropped frames", frames > 3 && gap < 2.5 * frame_ms, format!("worst gap {gap:.1} ms at {hz} Hz, min {frames} frames"));
+    check("no dropped frames", frames > 3 && gap < 2.5 * frame_ms && seen < 2.5 * frame_ms, format!("worst gap {gap:.1} ms, on screen {seen:.1} ms, at {hz} Hz, min {frames} frames"));
 
     // a second switch arriving mid-slide continues from the picture on screen
     worker::SWITCHES.store(1, Ordering::SeqCst);
@@ -203,11 +205,55 @@ fn selftest() -> i32 {
     fails
 }
 
+/// Runs `play` while another process watches the screen. Returns its report and the worst gap it saw between two frames.
+fn on_screen(w: &mut worker::Worker, secs: u64, play: impl FnOnce(&mut worker::Worker)) -> (String, f32) {
+    let child = std::process::Command::new(std::env::current_exe().unwrap()).args(["--watch", &secs.to_string()]).stdout(std::process::Stdio::piped()).spawn();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    w.mark(true); play(w); w.mark(false);
+    let out = child.and_then(|c| c.wait_with_output()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let max = out.rsplit("max ").next().and_then(|v| v.split(',').next()).and_then(|v| v.trim().parse().ok()).unwrap_or(f32::MAX);
+    (out, max)
+}
+
+/// `--bench N [idle_ms] [style]`: N switches back and forth with a pause before each, as in daily use, and what was seen of them.
+fn bench(n: usize, idle: u64, style: String) -> i32 {
+    let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.smart_focus = false; cfg.back_and_forth = false;
+    if !style.is_empty() { cfg.animation.style = style; }
+    let secs = 2 + n as u64 * 2 * (idle + 600 + cfg.animation.duration_ms as u64) / 1000;
+    let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } };
+    let start = w.vd.current().unwrap(); let other = if start == 0 { 1 } else { start - 1 };
+    let (out, _) = on_screen(&mut w, secs, |w| for i in 0..n * 2 {
+        std::thread::sleep(std::time::Duration::from_millis(idle));
+        w.handle(Cmd::Warm);
+        std::thread::sleep(std::time::Duration::from_millis(60)); // Win goes down a moment before the digit
+        w.go_exact(if i % 2 == 0 { other } else { start }).unwrap();
+    });
+    println!("{out}");
+    0
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|i| config::log(&format!("PANIC: {i}"))));
     config::log("engine starting");
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     if std::env::args().any(|a| a == "--selftest") { std::process::exit(selftest()); }
+    if std::env::args().any(|a| a == "--selftest-fx") {
+        use windows::Win32::Graphics::Direct3D::*;
+        let run = |k, l| fx::selftest(k, l, 1920, 1080).unwrap_or_else(|e| { println!("FAIL {l} {e}"); 1 });
+        std::process::exit(run(D3D_DRIVER_TYPE_HARDWARE, "gpu") + run(D3D_DRIVER_TYPE_WARP, "cpu"));
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--render-clips") {
+        let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
+        std::process::exit(match fx::clips(a(1).as_ref(), a(2).as_ref(), n(3, 320), n(4, 180), n(5, 30)) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--watch") {
+        let secs = std::env::args().nth(i + 1).and_then(|v| v.parse().ok()).unwrap_or(10);
+        std::process::exit(match anim::watch(secs) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--bench") {
+        let arg = |k: usize, d: u64| std::env::args().nth(i + k).and_then(|v| v.parse().ok()).unwrap_or(d);
+        std::process::exit(bench(arg(1, 10) as usize, arg(2, 700), std::env::args().nth(i + 3).unwrap_or_default()));
+    }
     if let Some(i) = std::env::args().position(|a| a == "--export-sounds") {
         let dir = std::env::args().nth(i + 1).unwrap_or_else(|| "sounds".into());
         std::process::exit(match audio::export_wavs(std::path::Path::new(&dir)) { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } });

@@ -327,7 +327,7 @@ impl Worker {
             let (hide, show) = switch_watch(vd, ids[from], ids[to], &self.stuck);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
                 &mut || vd.switch_instant(to).is_ok(), &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
-                &mut |e| match e { AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) });
+                &mut |e| match e { AnimEvent::Start { .. } => {}, AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) });
             self.anim = Some(anim); self.audio = audio;
             match r {
                 Ok(st) => {
@@ -336,8 +336,8 @@ impl Worker {
                     }
                     self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
                     self.last_stats = st;
-                    crate::config::log(&format!("slide {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms, shell settled {}, held {:.0} ms{}{}", from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms,
-                        st.settle_ms.map_or("not seen".into(), |m| format!("{m:.0} ms")), st.hold_ms, if st.clean { "" } else { ", end picture may be early" }, if st.interrupted { ", retargeted" } else { "" }));
+                    crate::config::log(&format!("{} {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms, shell settled {}, live picture {}, held {:.0} ms{}{}", self.cfg.animation.style, from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms,
+                        st.settle_ms.map_or("not seen".into(), |m| format!("{m:.0} ms")), st.live_ms.map_or("no".into(), |m| format!("after {m:.0} ms")), st.hold_ms, if st.clean { "" } else { ", end picture may be early" }, if st.interrupted { ", retargeted" } else { "" }));
                     return Ok(());
                 }
                 Err(e) => crate::config::log(&format!("custom animation failed ({e}), using native")),
@@ -358,6 +358,7 @@ impl Worker {
         // rules are about windows opened from now on, never about the ones already there
         if has && !HAS_RULES.load(Ordering::SeqCst) { self.seen.extend(all_windows().into_iter().map(|h| h.0 as isize)); }
         HAS_RULES.store(has, Ordering::SeqCst);
+        if let Some(a) = self.anim.as_mut() { a.prepare(&self.cfg.animation.style); }
     }
 
     /// Send a new window to the desktop its program has a rule for, without following it.
@@ -478,6 +479,8 @@ impl Worker {
             self.tray_idx = idx; unsafe { let _ = PostMessageW(Some(HWND(t as *mut _)), WM_APP + 2, WPARAM(idx + 1), LPARAM(0)); } }
     }
 
+    /// number the frames for `--watch`
+    pub fn mark(&mut self, on: bool) { if let Some(a) = self.anim.as_mut() { a.mark = on.then_some(0); } }
     pub fn overlay_up(&self) -> bool { self.anim.as_ref().is_some_and(|a| a.overlay_up()) }
     pub fn go_pub(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, true) }
     pub fn go_exact(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, false) }

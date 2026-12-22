@@ -7,9 +7,11 @@ use std::path::PathBuf;
 pub struct AnimCfg {
     /// "hyprdows" (custom GPU slide), "native" (Windows' own animation) or "off"
     pub mode: String,
-    /// "slide" or "slidevert"
+    /// transition, see presets/styles.json
     pub style: String,
     pub duration_ms: u32,
+    /// preset from presets/curves.json, or "custom" for `bezier`. Empty (2.2 and older): worked out from `bezier`.
+    pub curve: String,
     pub bezier: [f32; 4],
     /// extra duration per desktop passed (fraction of duration_ms)
     pub distance_scale: f32,
@@ -18,7 +20,7 @@ pub struct AnimCfg {
 }
 impl Default for AnimCfg {
     fn default() -> Self {
-        Self { mode: "hyprdows".into(), style: "slide".into(), duration_ms: 320, bezier: [0.23, 1.0, 0.32, 1.0], distance_scale: 0.35, pass_through: true }
+        Self { mode: "hyprdows".into(), style: "slide".into(), duration_ms: 320, curve: String::new(), bezier: [0.23, 1.0, 0.32, 1.0], distance_scale: 0.35, pass_through: true }
     }
 }
 
@@ -147,6 +149,7 @@ impl Config {
         };
         c.desktops = c.desktops.clamp(1, 9);
         c.animation.duration_ms = c.animation.duration_ms.clamp(40, 3000);
+        if c.animation.curve.is_empty() { c.animation.curve = crate::curves::preset_of(c.animation.bezier).into(); }
         c.sound.volume = c.sound.volume.clamp(0.0, 1.0);
         fill_shortcuts(&mut c.shortcuts, c.desktops);
         c

@@ -1,35 +1,45 @@
 //! Hyprland-style desktop switch animator.
-//! A topmost, capture-excluded overlay shows the old desktop, we switch desktops *instantly* underneath it and slide a
-//! strip of [old, cached intermediates, new] through the overlay along one bezier curve, so 1->3 flies past 2. The new
-//! desktop starts as its cached snapshot and is replaced by the live frame (Desktop Duplication) while it slides.
+//! A topmost overlay shows the old desktop, we switch desktops *instantly* underneath it, take one picture of the finished
+//! new desktop (Desktop Duplication) and play the transition between the two; 1->3 can pass a cached picture of 2.
 //!
-//! The overlay window is created once, stays shown and is only *cloaked* between switches: showing a hidden window
-//! flashed its old swap chain contents and its black background.
+//! What keeps it smooth, measured on an integrated GPU at 100 Hz (`--bench`):
+//! - The overlay window is created once and only *cloaked* between switches: showing a hidden window flashed its old contents.
+//! - Its swap chain uses the copy model. A flip-model one lost 1-3 refreshes on every switch, because Windows changes how it
+//!   displays a full-screen flip window during its first ~5 frames.
+//! - It is hidden from capture only until the new desktop has been captured: while it is hidden, Windows composes the
+//!   desktop a second time without it, which costs refreshes on a busy desktop.
+//! - A late frame at the start delays the motion instead of skipping a part of it.
 //! shortcut: primary monitor only, SDR only.
-use crate::config::{easing, AnimCfg};
+use crate::config::AnimCfg;
+use crate::curves::{style, Motion};
+use crate::fx::{self, Moment, Renderer, Tex};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
-use windows::Win32::Graphics::Gdi::HBRUSH;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::Registry::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub enum AnimEvent { Tick { step: u32, total: u32, dir: i32 }, Land { dir: i32 } }
+pub enum AnimEvent { Start { ms: f32, dir: i32 }, Tick { step: u32, total: u32, dir: i32 }, Land { dir: i32 } }
 
 #[derive(Default, Clone, Copy)]
 pub struct Stats {
     pub frames: u32, pub ms: f32, pub first_motion_ms: f32, pub worst_gap_ms: f32, pub interrupted: bool,
     /// ms from the switch until the shell had finished it, and how long the overlay stayed up after the slide
     pub settle_ms: Option<f32>, pub hold_ms: f32,
-    /// the last live frame was taken after the shell had finished
+    /// the shell had finished, and the finished desktop was composed, before the overlay was removed
     pub clean: bool,
+    /// ms from the switch to the live picture of the new desktop (None: a remembered picture was used)
+    pub live_ms: Option<f32>,
 }
 
 pub struct Animator {
@@ -39,32 +49,42 @@ pub struct Animator {
     dup: Option<IDXGIOutputDuplication>,
     w: u32,
     h: u32,
+    fx: Renderer,
     /// newest desktop frame
-    last: ID3D11Texture2D,
+    last: Tex,
     /// what the overlay currently shows
-    frame: ID3D11Texture2D,
-    /// copy of `frame` used as the start tile when a slide is retargeted mid-way
-    hold: ID3D11Texture2D,
+    frame: Tex,
+    view: ID3D11RenderTargetView,
+    /// copy of `frame` used as the start picture when a transition is retargeted mid-way
+    hold: Tex,
     have_last: bool,
-    snaps: HashMap<u128, ID3D11Texture2D>,
+    snaps: HashMap<u128, Tex>,
     hwnd: HWND,
     swap: IDXGISwapChain1,
     up: bool,
     /// HYPRDOWS_RECORD=1: leave the overlay capturable (for screen recordings) and use cached snapshots only
     record: bool,
+    /// 2 = full effects, 1 = reduced, 0 = plain slide; steps down after two slow switches in a row
+    quality: u8,
+    slow: u8,
+    lowered: Instant,
+    /// `--bench`: number of the current frame, stamped into the corner for `--watch`
+    pub mark: Option<u32>,
 }
+
+const MARK: u32 = 0xFFB5_005A;
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { DefWindowProcW(h, m, w, l) }
 
-fn texture(dev: &ID3D11Device, w: u32, h: u32) -> std::result::Result<ID3D11Texture2D, String> {
-    let d = D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, ..Default::default() };
-    let mut t = None;
-    unsafe { dev.CreateTexture2D(&d, None, Some(&mut t)) }.map_err(|e| e.to_string())?;
-    t.ok_or_else(|| "no texture".into())
-}
-
 fn qpc() -> i64 { let mut t = 0i64; unsafe { let _ = QueryPerformanceCounter(&mut t); } t }
+
+fn refresh_ms() -> f32 { unsafe { let dc = GetDC(None); let hz = GetDeviceCaps(Some(dc), VREFRESH); ReleaseDC(None, dc); 1000.0 / hz.clamp(30, 1000) as f32 } }
+
+fn light_theme() -> bool {
+    let (mut v, mut n) = (1u32, 4u32);
+    unsafe { let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)); }
+    v != 0
+}
 
 impl Animator {
     pub fn new() -> std::result::Result<Animator, String> {
@@ -76,6 +96,8 @@ impl Animator {
             let dxgi = dev.cast::<IDXGIDevice>().map_err(e)?;
             let _ = dxgi.SetGPUThreadPriority(7); // smoother under GPU load; fails harmlessly without the privilege
             let adapter = dxgi.GetAdapter().map_err(e)?;
+            // no GPU driver: leave the animation to Windows
+            if adapter.cast::<IDXGIAdapter1>().and_then(|a| a.GetDesc1()).is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0) { return Err("no GPU".into()); }
             // primary output = the one whose desktop rect starts at 0,0
             let mut out = None; let mut i = 0;
             while let Ok(o) = adapter.EnumOutputs(i) { let d = o.GetDesc().map_err(e)?; if d.DesktopCoordinates.left == 0 && d.DesktopCoordinates.top == 0 { out = Some(o); break; } if out.is_none() { out = Some(o); } i += 1; }
@@ -83,7 +105,8 @@ impl Animator {
             let od = out.GetDesc().map_err(e)?;
             let (w, h) = ((od.DesktopCoordinates.right - od.DesktopCoordinates.left) as u32, (od.DesktopCoordinates.bottom - od.DesktopCoordinates.top) as u32);
             let out1 = out.cast::<IDXGIOutput1>().map_err(e)?;
-            let (last, frame, hold) = (texture(&dev, w, h)?, texture(&dev, w, h)?, texture(&dev, w, h)?);
+            let (last, frame, hold) = (fx::texture(&dev, w, h, false)?, fx::texture(&dev, w, h, true)?, fx::texture(&dev, w, h, false)?);
+            let fx = Renderer::new(&dev, &ctx, w, h)?; let view = fx.view(&frame)?;
 
             let hi = GetModuleHandleW(None).map_err(e)?;
             let cls = w!("HyprdowsOverlay");
@@ -98,11 +121,11 @@ impl Animator {
 
             let factory: IDXGIFactory2 = adapter.GetParent().map_err(e)?;
             let desc = DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_NONE, SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, AlphaMode: DXGI_ALPHA_MODE_IGNORE, ..Default::default() };
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 1, Scaling: DXGI_SCALING_STRETCH, SwapEffect: DXGI_SWAP_EFFECT_DISCARD, ..Default::default() };
             let swap = factory.CreateSwapChainForHwnd(&dev, hwnd, &desc, None, None).map_err(e)?;
             if let Ok(d1) = dev.cast::<IDXGIDevice1>() { let _ = d1.SetMaximumFrameLatency(1); }
 
-            let mut a = Animator { dev, ctx, out1, dup: None, w, h, last, frame, hold, have_last: false, snaps: HashMap::new(), hwnd, swap, up: false, record };
+            let mut a = Animator { dev, ctx, out1, dup: None, w, h, fx, last, frame, view, hold, have_last: false, snaps: HashMap::new(), hwnd, swap, up: false, record, quality: 2, slow: 0, lowered: Instant::now(), mark: None };
             a.cloak(true);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             a.ensure_dup()?;
@@ -115,6 +138,15 @@ impl Animator {
         unsafe { let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_CLOAK, &v as *const _ as *const _, 4); }
     }
 
+    fn hide_from_capture(&self, on: bool) {
+        if !self.record { unsafe { let _ = SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }); } }
+    }
+
+    /// Compile a style's shader now rather than during the next switch.
+    pub fn prepare(&mut self, id: &str) {
+        if let Err(e) = self.fx.prepare(&style(id).id) { crate::config::log(&e); }
+    }
+
     /// True after a resolution or DPI change, or a lost GPU device: the worker then builds a new animator.
     pub fn outdated(&self) -> bool {
         unsafe { GetSystemMetrics(SM_CXSCREEN) as u32 != self.w || GetSystemMetrics(SM_CYSCREEN) as u32 != self.h || self.dev.GetDeviceRemovedReason().is_err() }
@@ -124,7 +156,7 @@ impl Animator {
 
     /// Remove the overlay (after its last frame has reached the screen).
     pub fn release(&mut self) {
-        if self.up { unsafe { let _ = DwmFlush(); } self.cloak(true); self.up = false; Self::pump(); }
+        if self.up { unsafe { let _ = DwmFlush(); } self.cloak(true); self.hide_from_capture(true); self.up = false; Self::pump(); }
     }
 
     fn ensure_dup(&mut self) -> std::result::Result<(), String> {
@@ -162,7 +194,7 @@ impl Animator {
                         if let Some(t) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
                             let mut d = D3D11_TEXTURE2D_DESC::default(); t.GetDesc(&mut d);
                             // HDR/FP16 desktops: leave have_last false so the worker falls back to Windows' native animation
-                            if d.Format == DXGI_FORMAT_B8G8R8A8_UNORM && d.Width == self.w && d.Height == self.h { self.ctx.CopyResource(&self.last, &t); self.have_last = true; got = Some(info.LastPresentTime); }
+                            if d.Format == DXGI_FORMAT_B8G8R8A8_UNORM && d.Width == self.w && d.Height == self.h { self.ctx.CopyResource(&self.last.tex, &t); self.have_last = true; got = Some(info.LastPresentTime); }
                         }
                     }
                     let _ = dup.ReleaseFrame();
@@ -177,10 +209,10 @@ impl Animator {
     pub fn dump_last(&mut self, path: &str) -> std::result::Result<(), String> {
         self.warm();
         unsafe {
-            let mut d = D3D11_TEXTURE2D_DESC::default(); self.last.GetDesc(&mut d);
+            let mut d = D3D11_TEXTURE2D_DESC::default(); self.last.tex.GetDesc(&mut d);
             d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
             let mut st = None; self.dev.CreateTexture2D(&d, None, Some(&mut st)).map_err(|e| e.to_string())?; let st = st.ok_or("no staging")?;
-            self.ctx.CopyResource(&st, &self.last);
+            self.ctx.CopyResource(&st, &self.last.tex);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default(); self.ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).map_err(|e| e.to_string())?;
             let (w, h) = (d.Width as usize, d.Height as usize);
             let mut out = Vec::with_capacity(54 + w * h * 4);
@@ -192,131 +224,194 @@ impl Animator {
         }
     }
 
-    fn store(&mut self, id: u128) -> std::result::Result<ID3D11Texture2D, String> {
-        let t = match self.snaps.get(&id) { Some(t) => t.clone(), None => { let t = texture(&self.dev, self.w, self.h)?; self.snaps.insert(id, t.clone()); t } };
-        unsafe { self.ctx.CopyResource(&t, &self.last); }
+    fn store(&mut self, id: u128) -> std::result::Result<Tex, String> {
+        let t = match self.snaps.get(&id) { Some(t) => t.clone(), None => { let t = fx::texture(&self.dev, self.w, self.h, false)?; self.snaps.insert(id, t.clone()); t } };
+        unsafe { self.ctx.CopyResource(&t.tex, &self.last.tex); }
         Ok(t)
     }
 
-    /// Draw the strip at position `pos` into `frame`, then present it.
-    fn show(&self, strip: &[ID3D11Texture2D], pos: f32, dir: i32, vertical: bool, sync: u32) -> std::result::Result<(), String> {
+    /// Put `frame` on screen.
+    fn present(&self) -> std::result::Result<(), String> {
         unsafe {
-            let (w, h) = (self.w as i32, self.h as i32);
-            let span = if vertical { h } else { w };
-            for (j, tex) in strip.iter().enumerate() {
-                let off = (dir as f32 * (j as f32 - pos) * span as f32).round() as i32;
-                if off >= span || off + span <= 0 { continue; }
-                let dst = off.max(0); let src = dst - off; let len = span.min(off + span) - dst;
-                let (dx, dy, b) = if vertical {
-                    (0, dst as u32, D3D11_BOX { left: 0, top: src as u32, front: 0, right: w as u32, bottom: (src + len) as u32, back: 1 })
-                } else {
-                    (dst as u32, 0, D3D11_BOX { left: src as u32, top: 0, front: 0, right: (src + len) as u32, bottom: h as u32, back: 1 })
-                };
-                self.ctx.CopySubresourceRegion(&self.frame, 0, dx, dy, 0, tex, 0, Some(&b));
-            }
             let bb: ID3D11Texture2D = self.swap.GetBuffer(0).map_err(|e| e.to_string())?;
-            self.ctx.CopyResource(&bb, &self.frame);
-            self.swap.Present(sync, DXGI_PRESENT(0)).ok().map_err(|e| e.to_string())
+            self.ctx.CopyResource(&bb, &self.frame.tex);
+            if let Some(n) = self.mark { let px = [MARK | (n & 255) << 8; 64]; self.ctx.UpdateSubresource(&bb, 0, Some(&D3D11_BOX { left: 0, top: 0, front: 0, right: 8, bottom: 8, back: 1 }), px.as_ptr() as *const _, 32, 0); }
+            self.swap.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| e.to_string())
         }
     }
 
     fn pump() { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } }
 
+    /// Wait for the next refresh.
+    fn tick() { unsafe { if DCompositionWaitForCompositorClock(None, 100) != 0 { let _ = DwmFlush(); } } }
+
     /// Run one switch. `switch` performs the instant desktop switch once the overlay is up.
     /// `mids` = ids of desktops strictly between from and to, in travel order.
     /// `settled` turns true once the shell has finished the switch.
-    /// If `interrupt` turns true the slide stops where it is and the overlay stays up: the next `run` continues from that
-    /// picture, and `release` removes it if no further switch happens.
+    /// If `interrupt` turns true the transition stops where it is and the overlay stays up: the next `run` continues from
+    /// that picture, and `release` removes it if no further switch happens.
     pub fn run(&mut self, from: u128, to: u128, mids: &[u128], cfg: &AnimCfg, dir: i32, switch: &mut dyn FnMut() -> bool,
                settled: &dyn Fn() -> bool, interrupt: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent)) -> std::result::Result<Stats, String> {
+        // on screens with a dynamic refresh rate, ask for the higher one while things move
+        struct Boost; impl Drop for Boost { fn drop(&mut self) { unsafe { let _ = DCompositionBoostCompositorClock(false); } } }
+        unsafe { let _ = DCompositionBoostCompositorClock(true); } let _boost = Boost;
+        let r = self.play(from, to, mids, cfg, dir, switch, settled, interrupt, on);
+        if r.is_err() { self.release(); }
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn play(&mut self, from: u128, to: u128, mids: &[u128], cfg: &AnimCfg, dir: i32, switch: &mut dyn FnMut() -> bool,
+            settled: &dyn Fn() -> bool, interrupt: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent)) -> std::result::Result<Stats, String> {
         let entry = Instant::now();
         self.ensure_dup()?;
-        let vertical = cfg.style == "slidevert";
-        let first = if self.up {
-            unsafe { self.ctx.CopyResource(&self.hold, &self.frame); }
+        if self.quality < 2 && self.lowered.elapsed() > Duration::from_secs(600) { self.quality = 2; self.slow = 0; } // whatever was busy may be gone
+        let st_ = if self.quality == 0 { style("slide") } else { style(&cfg.style) };
+        self.fx.prepare(&st_.id)?;
+        let resumed = self.up;
+        let first = if resumed {
+            unsafe { self.ctx.CopyResource(&self.hold.tex, &self.frame.tex); }
             self.hold.clone()
         } else {
             self.warm();
             if !self.have_last { return Err("no desktop frame yet".into()); }
             let a = self.store(from)?;
             // overlay shows the old desktop, pixel-identical, before we touch anything
-            self.show(std::slice::from_ref(&a), 0.0, dir, vertical, 0)?;
+            unsafe { self.ctx.CopyResource(&self.frame.tex, &a.tex); }
+            self.present()?;
             unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
             self.cloak(false);
             unsafe { let _ = DwmFlush(); }
             self.up = true;
             a
         };
-        self.warm(); // drain, so only frames presented after the switch count as the new desktop
+        let mut st = Stats::default();
+        let known = self.snaps.contains_key(&to);
+        // A picture on its way somewhere must not stop for a new one, if there is a remembered picture to go on with
+        let capture = !self.record && !(resumed && known);
+        if capture { if resumed { self.hide_from_capture(true); } self.warm(); } // drain, so only frames presented after the switch count
+        let (mut freq, period) = (0i64, refresh_ms()); unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
         let switched_at = qpc();
-        if !switch() { self.release(); return Err("switch failed".into()); }
-        let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
-        let mut fresh_at = 0i64; // present time of the newest live frame in `target`
-        let mut clean_after = None::<i64>; // frames presented after this show the finished desktop
-        let target = match self.snaps.get(&to) {
-            Some(t) => t.clone(), // start moving now; the live frame replaces it below
-            None => {
-                let t0 = Instant::now();
-                while t0.elapsed() < Duration::from_millis(90) { if let Some(at) = self.grab(4).filter(|&at| at > switched_at) { fresh_at = at; break; } }
-                self.store(to)?
+        if !switch() { return Err("switch failed".into()); }
+        let since = |t: i64| (t - switched_at) as f32 * 1000.0 / freq as f32;
+        let mut done_at = None::<i64>; // when the shell had finished
+        let mut check = |st: &mut Stats| { if done_at.is_none() && settled() { let now = qpc(); done_at = Some(now); st.settle_ms = Some(since(now)); } done_at };
+        if capture {
+            let limit = Duration::from_millis(if known { 45 } else { 90 });
+            let t0 = Instant::now(); let mut any = false;
+            while t0.elapsed() < limit {
+                let done = check(&mut st);
+                let Some(at) = self.grab(2) else { continue };
+                if at <= switched_at { continue; }
+                any = true;
+                // one refresh of margin: a frame presented right after may have been composed before
+                if done.is_some_and(|d| since(at) > since(d) + period) { st.live_ms = Some(t0.elapsed().as_secs_f32() * 1000.0); break; }
             }
-        };
+            if st.live_ms.is_some() || (any && !known) { self.store(to)?; }
+        }
+        self.hide_from_capture(false);
+        // nothing on the new desktop moved in time and it was never seen: there is no picture to go to
+        let Some(target) = self.snaps.get(&to).cloned() else { self.release(); return Err("no picture of the new desktop".into()) };
         let mut strip = vec![first];
         // only desktops we have really seen: a stand-in picture reads as a wrong desktop
-        if cfg.pass_through { strip.extend(mids.iter().filter_map(|m| self.snaps.get(m).cloned())); }
-        strip.push(target.clone());
+        if cfg.pass_through && st_.pass { strip.extend(mids.iter().filter_map(|m| self.snaps.get(m).cloned())); }
+        strip.push(target);
         let k = (strip.len() - 1) as f32;
+        let motion = Motion::new(cfg, k);
         let total_ms = cfg.duration_ms as f32 * (1.0 + cfg.distance_scale * (k - 1.0));
-        let mut st = Stats::default();
+        let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); }
+        let ptr = [(p.x as f32 / self.w as f32).clamp(0.0, 1.0), (p.y as f32 / self.h as f32).clamp(0.0, 1.0)];
+        let ink = fx::ink(light_theme());
+        // the curtain has the next desktop in view only after its second half has begun
+        let land_at = if st_.id == "curtain" { 0.8 } else { motion.arrive() * 0.97 };
         let (mut next_tick, mut landed) = (1u32, false);
+        on(AnimEvent::Start { ms: total_ms, dir });
         let start = Instant::now();
-        let mut last_present = start;
+        let (mut clock, mut last_present, mut last_pos) = (0.0f32, start, 0.0f32);
         loop {
-            if !self.record { if let Some(at) = self.grab(0).filter(|&at| at > switched_at) { unsafe { self.ctx.CopyResource(&target, &self.last); } fresh_at = at; } }
-            // one refresh of margin: a frame presented right after may have been composed before
-            if clean_after.is_none() && settled() { let now = qpc(); clean_after = Some(now + freq / 60); st.settle_ms = Some((now - switched_at) as f32 * 1000.0 / freq as f32); }
+            check(&mut st);
             if st.frames > 1 && interrupt() { st.interrupted = true; break; }
-            let t = (start.elapsed().as_secs_f32() * 1000.0 / total_ms).min(1.0);
-            let pos = easing(cfg.bezier, t) * k;
+            let raw = (clock / total_ms).min(1.0);
+            let pos = motion.pos(cfg, raw);
             while (next_tick as f32) < k && pos >= next_tick as f32 { on(AnimEvent::Tick { step: next_tick, total: k as u32, dir }); next_tick += 1; }
-            if !landed && pos >= k * 0.97 { landed = true; on(AnimEvent::Land { dir }); }
-            if let Err(e) = self.show(&strip, pos, dir, vertical, 1) { self.release(); return Err(e); }
-            let now = Instant::now();
+            if !landed && raw >= land_at { landed = true; on(AnimEvent::Land { dir }); }
+            let view = self.view.clone();
+            self.fx.draw(&view, &Moment { style: &st_.id, strip: &strip, pos, raw, dir, vel: pos - last_pos, quality: self.quality, ptr, ink, cfg })?;
+            last_pos = pos;
+            if let Some(n) = self.mark.as_mut() { *n += 1; }
+            self.present()?;
+            Self::tick();
+            let now = Instant::now(); let gap = (now - last_present).as_secs_f32() * 1000.0;
             st.frames += 1;
             if st.frames == 2 { st.first_motion_ms = (now - entry).as_secs_f32() * 1000.0; }
-            if st.frames > 1 { st.worst_gap_ms = st.worst_gap_ms.max((now - last_present).as_secs_f32() * 1000.0); }
+            if st.frames > 1 { st.worst_gap_ms = st.worst_gap_ms.max(gap); }
             last_present = now;
+            // the first refreshes are the ones Windows is late with
+            clock += if (now - start).as_millis() < 100 { gap.min(period * 1.25) } else { gap };
             Self::pump();
-            if t >= 1.0 { break; }
+            if raw >= 1.0 { break; }
         }
         st.ms = start.elapsed().as_secs_f32() * 1000.0;
         if !st.interrupted {
             if !landed { on(AnimEvent::Land { dir }); }
             // Explorer can still be switching when the slide ends (short slide, busy machine): removing the overlay
-            // then would flash the old windows. Hold the last picture until a frame of the finished desktop is in it.
+            // then would flash the old windows. Hold the last picture until the finished desktop has been composed.
             let hold = Instant::now();
-            let mut capture_until = None::<Instant>;
-            while !clean_after.is_some_and(|t| self.record || fresh_at > t) {
+            loop {
+                let ready = check(&mut st).is_some_and(|d| since(qpc()) > since(d) + 2.0 * period);
+                if ready || hold.elapsed() > Duration::from_millis(250) { st.clean = ready; break; }
                 if interrupt() { st.interrupted = true; break; }
-                if clean_after.is_none() && settled() { let now = qpc(); clean_after = Some(now + freq / 60); st.settle_ms = Some((now - switched_at) as f32 * 1000.0 / freq as f32); }
-                if clean_after.is_some() { capture_until.get_or_insert_with(|| Instant::now() + Duration::from_millis(50)); }
-                if capture_until.is_some_and(|d| Instant::now() > d) || hold.elapsed() > Duration::from_millis(250) { break; }
-                // presenting makes DWM compose again, so duplication hands out a frame of what is underneath now
-                if let Err(e) = self.show(&strip, k, dir, vertical, 1) { self.release(); return Err(e); }
-                if !self.record { if let Some(at) = self.grab(2).filter(|&at| at > switched_at) { unsafe { self.ctx.CopyResource(&target, &self.last); } fresh_at = at; } }
-                Self::pump();
+                Self::tick(); Self::pump();
             }
             st.hold_ms = hold.elapsed().as_secs_f32() * 1000.0;
         }
-        // `target` is the cached picture of `to`: do not keep one that may still show the old windows
-        st.clean = clean_after.is_some_and(|t| self.record || fresh_at > t);
-        if !st.clean && !self.record { self.snaps.remove(&to); }
-        if !st.interrupted {
-            self.show(&strip, k, dir, vertical, 1)?;
-            self.release();
-        }
+        self.rate(&st, period);
+        // the picture may still show the old windows
+        if !known && st.live_ms.is_none() && !self.record { self.snaps.remove(&to); }
+        if !st.interrupted { self.release(); }
         Ok(st)
+    }
+
+    /// Step the effects down on a GPU that cannot keep up.
+    fn rate(&mut self, st: &Stats, period: f32) {
+        if st.interrupted || st.frames < 8 { return; }
+        if st.ms / st.frames as f32 <= period * 1.5 { self.slow = 0; return; }
+        self.slow += 1;
+        if self.slow >= 2 && self.quality > 0 { self.quality -= 1; self.slow = 0; self.lowered = Instant::now(); crate::config::log(&format!("animation quality lowered to {} ({:.0} ms per frame)", self.quality, st.ms / st.frames as f32)); }
     }
 }
 
 impl Drop for Animator { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.hwnd); } } }
+
+/// `--watch SECONDS`: run next to `--bench`. Reads the frame numbers Windows really put on screen, seen from another
+/// process, and prints the gaps and losses of every animation. The animator's own numbers only say when it was ready for
+/// the next frame.
+pub fn watch(secs: u64) -> std::result::Result<(), String> {
+    let mut a = Animator::new()?;
+    let d = D3D11_TEXTURE2D_DESC { Width: 1, Height: 1, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..Default::default() };
+    let mut st = None; unsafe { a.dev.CreateTexture2D(&d, None, Some(&mut st)) }.map_err(|e| e.to_string())?; let st = st.ok_or("no staging")?;
+    let (end, mut seen) = (Instant::now() + Duration::from_secs(secs), Vec::<(i64, u32)>::new());
+    while Instant::now() < end {
+        if a.ensure_dup().is_err() { continue; }
+        let Some(t) = a.grab(50) else { continue };
+        let px = unsafe {
+            a.ctx.CopySubresourceRegion(&st, 0, 0, 0, 0, &a.last.tex, 0, Some(&D3D11_BOX { left: 4, top: 4, front: 0, right: 5, bottom: 5, back: 1 }));
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default(); a.ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).map_err(|e| e.to_string())?;
+            let v = *(m.pData as *const u32); a.ctx.Unmap(&st, 0); v
+        };
+        let n = px >> 8 & 255;
+        if px & 0xFFFF_00FF == MARK && seen.last().is_none_or(|l| l.1 != n) { seen.push((t, n)); }
+    }
+    let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
+    let ms = |a: i64, b: i64| (b - a) as f32 * 1000.0 / freq as f32;
+    let mut all = vec![];
+    for run in seen.chunk_by(|a, b| ms(a.0, b.0) < 200.0) {
+        let gaps: Vec<f32> = run.windows(2).map(|w| ms(w[0].0, w[1].0)).collect(); if gaps.is_empty() { continue; }
+        let lost: u32 = run.windows(2).map(|w| (w[1].1.wrapping_sub(w[0].1) & 255).saturating_sub(1)).sum();
+        let worst = gaps.iter().cloned().fold(0.0, f32::max); all.push(worst);
+        println!("{} frames on screen, {lost} lost, worst gap {worst:.1} ms, first gaps {:?}", run.len(), gaps.iter().take(10).map(|g| g.round() as i32).collect::<Vec<_>>());
+    }
+    all.sort_by(f32::total_cmp);
+    if !all.is_empty() { println!("on screen: {} animations, median worst gap {:.1} ms, max {:.1}, over 21 ms: {}", all.len(), all[all.len() / 2], all[all.len() - 1], all.iter().filter(|g| **g > 21.0).count()); }
+    Ok(())
+}
