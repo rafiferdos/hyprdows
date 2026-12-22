@@ -297,16 +297,15 @@ pub fn clips(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frame
     let (each, shared) = (load(&["1", "2", "3"])?, load(&["s0", "s1", "s2", "s3"])?); let wall = &shared[0];
     for s in crate::curves::styles().iter().filter(|s| only.is_empty() || s.id == only) {
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
-        let n = if s.pass { 3 } else { 2 }; let mut film = Vec::new(); let tex = if s.id.starts_with("glide") { &shared[1..] } else { &each[..] };
+        let n = if s.pass { 3 } else { 2 }; let mut film = std::fs::File::create(out.join(format!("{}.bgra", s.id))).map_err(|e| e.to_string())?; let tex = if s.id.starts_with("glide") { &shared[1..] } else { &each[..] };
         for f in 0..frames {
             // some frames beyond both ends, for the curves that go there (same numbers in app/Controls/Clip.cs)
             let (k, f) = ((n - 1) as f32, f as f32); let (first, last) = if s.past { let k = (frames - 1) as f32 / 63.0; (5.0 * k, 51.0 * k) } else { (0.0, (frames - 1) as f32) };
             let at = (f - first) / (last - first);
             let pos = if at < 0.0 { at } else if at > 1.0 { k + at - 1.0 } else { at * k }; let raw = (pos / k).clamp(0.0, 1.0);
             let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir: 1, vel: 0.1 * (raw * 3.1416).sin(), quality: 2, ptr: [0.62, 0.42], ink: ink(true), wall: Some(wall), windows: &windows, still: if s.id.starts_with("glide") { Some([0, h as i32 * 167 / 180, w as i32, h as i32]) } else { None }, cfg: &cfg };
-            let v = b.view.clone(); b.r.draw(&v, &m)?; for p in b.read()? { film.extend(p.to_le_bytes()); }
+            let v = b.view.clone(); b.r.draw(&v, &m)?; std::io::Write::write_all(&mut film, &b.read()?.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
         }
-        std::fs::write(out.join(format!("{}.bgra", s.id)), film).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

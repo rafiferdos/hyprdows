@@ -849,26 +849,27 @@ pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, fram
     let wins = |p: &Painter| -> Res<Vec<Win>> { d.windows.iter().map(|x| Ok(Win::new(0, Some(x.desk), x.at, x.small, x.title.clone(), x.exe.clone(), x.icon.clone(), if x.size.0 == 0 { None } else { Some(p.upload(x.size.0, x.size.1, &load(&x.pic)?)?) }))).collect() };
     let scene = |p: &Painter, layout: &str, kind: &str| -> Res<Scene> { let mut s = Scene::new(w as f32, h as f32, w as f32 / 1920.0, layout, kind, AnimCfg { curve: "linear".into(), ..Default::default() }, d.names.clone(), 0); s.wins = wins(p)?; s.snap = Some(desktop.clone()); Ok(s) };
     let save = |n: &str, px: &[u32]| std::fs::write(out.join(format!("{n}.bgra")), px.iter().flat_map(|p| (p | 0xFF00_0000).to_le_bytes()).collect::<Vec<_>>()).map_err(|e| e.to_string());
+    // films go to the disk picture by picture: a whole one in memory is over a gigabyte
+    let reel = |n: &str| std::fs::File::create(out.join(format!("{n}.bgra"))).map_err(|e| e.to_string());
+    let shoot = |f: &mut std::fs::File, px: &[u32]| std::io::Write::write_all(f, &px.iter().flat_map(|p| (p | 0xFF00_0000).to_le_bytes()).collect::<Vec<_>>()).map_err(|e| e.to_string());
     let cost = |p: &mut Painter, n: &str, s: &Scene| -> Res<()> { b.read()?; let t = std::time::Instant::now(); for _ in 0..60 { p.draw(&b.view, s); } b.read()?; println!("{n:<14}{:.2} ms per frame", t.elapsed().as_secs_f32() * 1000.0 / 60.0); Ok(()) };
     if let Some(only) = carousels {
         p.look.light = light;
         for c in carousel::presets().iter().filter(|c| only.is_empty() || c.id == only) {
             let mut s = scene(&p, "orbit", "zoom")?; s.set_carousel(&CarouselCfg { style: c.id.clone(), ..Default::default() }); s.enter(0, 0); s.phase = Phase::Open; s.time(1.0); for _ in 0..600 { s.advance(0.01); }
             p.draw(&b.view, &s); save(&format!("still-{}", c.id), &b.read()?)?; cost(&mut p, &c.id, &s)?;
-            const SECS: f32 = 2.4; let mut film = vec![];
+            const SECS: f32 = 2.4; let mut film = if frames > 0 { Some(reel(&format!("car-{}", c.id))?) } else { None };
             for f in 0..frames.max(1) {
                 if f == 0 { s.turn(1); } if f == frames / 2 && f > 0 { s.turn(-1); }
                 let n = if frames == 0 { 1 } else { 4 }; for _ in 0..n { s.advance(if frames == 0 { 0.11 } else { SECS / frames as f32 / n as f32 }); }
-                p.draw(&b.view, &s); let px = b.read()?; if frames == 0 { save(&format!("turn-{}", c.id), &px)?; } else { film.extend(px); }
+                p.draw(&b.view, &s); let px = b.read()?; match &mut film { Some(f) => shoot(f, &px)?, None => save(&format!("turn-{}", c.id), &px)? }
             }
-            if frames > 0 { save(&format!("car-{}", c.id), &film)?; }
         }
         return Ok(());
     }
     for kind in ["zoom", "cascade", "float", "fade"] {
-        let mut s = scene(&p, "orbit", kind)?; let mut film = vec![];
-        for f in 0..frames { s.time(f as f32 / (frames - 1).max(1) as f32); p.draw(&b.view, &s); film.extend(b.read()?); }
-        if frames > 0 { save(&format!("ov-{kind}"), &film)?; }
+        if frames == 0 { break; } let mut s = scene(&p, "orbit", kind)?; let mut film = reel(&format!("ov-{kind}"))?;
+        for f in 0..frames { s.time(f as f32 / (frames - 1).max(1) as f32); p.draw(&b.view, &s); shoot(&mut film, &b.read()?)?; }
     }
     for n in ["orbit", "grid", "search", "drag"] {
         let mut s = scene(&p, if n == "grid" || n == "drag" { "grid" } else { "orbit" }, "zoom")?; s.phase = Phase::Open; s.time(1.0); p.look.light = n == "drag";
@@ -877,14 +878,13 @@ pub fn render(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, fram
         p.draw(&b.view, &s); save(&format!("still-{n}"), &b.read()?)?; cost(&mut p, n, &s)?;
     }
     // into the first workspace, once around, and back out
-    p.look.light = false; let mut s = scene(&p, "orbit", "zoom")?; s.phase = Phase::Open; s.time(1.0); let mut film = vec![];
+    p.look.light = false; let mut s = scene(&p, "orbit", "zoom")?; s.phase = Phase::Open; s.time(1.0); let mut film = if frames > 0 { Some(reel("ov-ring")?) } else { None };
     for f in 0..frames {
         let t = f as f32 / frames as f32; let was = (f as f32 - 1.0) / frames as f32; let now = |x: f32| was < x && t >= x;
         if now(0.03) { s.dive(None); } if now(0.24) || now(0.36) || now(0.48) { s.turn(1); } if now(0.60) { s.zoom(240); } if now(0.76) { s.near.to = 0.0; } if now(0.88) { s.rise(); }
         for _ in 0..4 { s.advance(5.0 / frames as f32 / 4.0); }
-        p.draw(&b.view, &s); film.extend(b.read()?);
+        p.draw(&b.view, &s); if let Some(f) = &mut film { shoot(f, &b.read()?)?; }
     }
-    if frames > 0 { save("ov-ring", &film)?; }
     s.dive(None); for _ in 0..400 { s.advance(0.01); }
     for (n, near, turn) in [("ring", NEAR, 0), ("ring-turning", NEAR, 0), ("ring-far", 0.0, 2), ("ring-near", 1.0, 0)] {
         s.near.to = near; s.turns[0] = Glide::at(turn as f32); for _ in 0..200 { s.advance(0.01); } if n == "ring-turning" { s.turn(1); for _ in 0..9 { s.advance(0.01); } }

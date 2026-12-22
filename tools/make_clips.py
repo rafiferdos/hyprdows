@@ -1,7 +1,7 @@
 """Draws the pictures of the Animation page with the engine's real shaders, into app/Assets/clips/:
 <style>.jpg (film strip), <style>.still.jpg (one frame of it) and 1.jpg, 2.jpg, 3.jpg (the plain desktops).
 
-    python tools/make_clips.py [--sheet out.png | --readme]
+    python tools/make_clips.py [--sheet out.png | --readme | --readme-carousels | --web website/public/clips carousels]
 
 A film strip is FRAMES pictures of W x H in COLS columns, at a constant speed (see Clip in app/Controls/Clip.cs). Needs Pillow and a release build of the engine.
 """
@@ -127,12 +127,16 @@ def full(desk, w, h, sky, windows=True):
     for n in APPS: d.rounded_rectangle([x, top + (h - top - s) / 2, x + s, top + (h - top + s) / 2], s * .25, fill=APPS[n][1]); d.text((x + s / 2, top + (h - top) / 2), n[0].upper(), font=ImageFont.truetype("segoeuib.ttf", max(6, int(s * .62))), anchor="mm", fill="white"); x += s * 1.5
     return im.convert("RGB"), at
 
+def screens(t, w, h):
+    """Write the input of --render-clips into the folder t."""
+    places = []
+    for i, dk in enumerate([0, 2, 3]): raw(os.path.join(t, f"{i + 1}.bgra"), full(dk, w, h, i)[0]); im, at = full(dk, w, h, 0); raw(os.path.join(t, f"s{i + 1}.bgra"), im); places.append(at)
+    raw(os.path.join(t, "s0.bgra"), full(0, w, h, 0, False)[0]); json.dump(places, open(os.path.join(t, "windows.json"), "w"))
+
 def film(w, h, frames, only=""):
     """The engine's transitions over full screens of made-up programs: {style: frames at a constant speed}."""
     with tempfile.TemporaryDirectory() as t:
-        desks = [0, 2, 3]; places = []
-        for i, dk in enumerate(desks): raw(os.path.join(t, f"{i + 1}.bgra"), full(dk, w, h, i)[0]); im, at = full(dk, w, h, 0); raw(os.path.join(t, f"s{i + 1}.bgra"), im); places.append(at)
-        raw(os.path.join(t, "s0.bgra"), full(0, w, h, 0, False)[0]); json.dump(places, open(os.path.join(t, "windows.json"), "w"))
+        screens(t, w, h)
         o = os.path.join(t, "out"); os.mkdir(o); subprocess.run([ENGINE, "--render-clips", t, o, str(w), str(h), str(frames), only], check=True); n = w * h * 4; r = {}
         for f in os.listdir(o): px = open(os.path.join(o, f), "rb").read(); r[f[:-5]] = [Image.frombytes("RGBA", (w, h), px[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(frames)]
         return r
@@ -223,6 +227,46 @@ def readme_carousels():
         return im
     gif(os.path.join(img, "carousels.gif"), [(sheet(j), 40) for j in range(0, 28)] + [(sheet(29), 700)] + [(sheet(j), 40) for j in range(32, 60)] + [(sheet(63), 700)], 220, [0, 6, 12, 28, 34, 45])
 
+def web(to, part):
+    """The videos of the website, 60 pictures a second: --web <folder> carousels|transitions|overview|hero [id,id...]. Needs ffmpeg on the PATH."""
+    os.makedirs(to, exist_ok=True); only = sys.argv[sys.argv.index("--web") + 3].split(",") if len(sys.argv) > sys.argv.index("--web") + 3 else None
+    def video(name, reels, seq, w, h, crf, calm=None):
+        """seq: (reel, picture) or (reel, picture, other reel, other picture, how much of the other). Read one by one, never a whole film in memory. calm: the picture for people who want no motion."""
+        n = w * h * 4; files = [open(r, "rb") for r in reels]; still = None
+        get = lambda r, k: (files[r].seek(k * n), files[r].read(n))[1]
+        x = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{w}x{h}", "-r", "60", "-i", "-", "-an", "-c:v", "libx264", "-preset", "slow", "-crf", str(crf), "-pix_fmt", "yuv420p", "-threads", "4", "-movflags", "+faststart", os.path.join(to, name + ".mp4")], stdin=subprocess.PIPE)
+        for q in seq:
+            px = get(*q[:2])
+            if len(q) > 2: px = Image.blend(Image.frombytes("RGBA", (w, h), px), Image.frombytes("RGBA", (w, h), get(*q[2:4])), q[4]).tobytes()
+            still = still or px; x.stdin.write(px)
+        if calm is not None: Image.frombytes("RGBA", (w, h), get(0, calm), "raw", "BGRA").convert("RGB").save(os.path.join(to, name + "-still.webp"), quality=82, method=6)
+        x.stdin.close(); [f.close() for f in files]; assert x.wait() == 0, name
+        Image.frombytes("RGBA", (w, h), still, "raw", "BGRA").convert("RGB").resize((1280, 720), Image.LANCZOS).save(os.path.join(to, name + ".webp"), quality=75, method=6); print(name, len(seq), "pictures", os.path.getsize(os.path.join(to, name + ".mp4")) // 1024, "KB", flush=True)
+    def run(kind, t, w, h, frames, *more): o = os.path.join(t, "out"); os.makedirs(o, exist_ok=True); subprocess.run([ENGINE, kind, t, o, str(w), str(h), str(frames), *more], check=True, stdout=subprocess.DEVNULL); return o
+    with tempfile.TemporaryDirectory() as t:
+        if part == "carousels":  # one window on, and back
+            w, h = 1280, 720; overview(t, w, h, hills(w, h))
+            for k in only or presets("carousels.json"):
+                f = os.path.join(run("--render-carousels", t, w, h, 144, k), f"car-{k}.bgra")
+                video("car-" + k, [f], [(0, i) for i in [0] * 30 + list(range(72)) + [71] * 12 + list(range(72, 144))], w, h, 25); os.remove(f)
+        if part == "hero":
+            w, h = 1600, 900; overview(t, w, h, hills(w, h)); reels = []; seq = []; fade = 18
+            for k in ("globe", "vortex", "helix", "fan"): reels.append(os.path.join(run("--render-carousels", t, w, h, 144, k), f"car-{k}.bgra"))
+            for i in range(4): seq += [(i, 0)] * 26 + [(i, j) for j in range(72)] + [(i, 71)] * 14 + [(i, 71, (i + 1) % 4, 0, (j + 1) / fade) for j in range(fade)]
+            video("hero", reels, seq, w, h, 25)
+        if part == "transitions":  # from desktop to desktop with its own curve and time, and the same way back
+            w, h = 1280, 720; screens(t, w, h); curves = presets("curves.json"); N = 253
+            for k, st in presets("styles.json").items():
+                if only and k not in only: continue
+                f = os.path.join(run("--render-clips", t, w, h, N, k), k + ".bgra"); c = curves[st["curve"]]; n = round(st["ms"] * (1.35 if st["pass"] else 1) * 60 / 1000); a, z = (5 / 63 * (N - 1), 51 / 63 * (N - 1)) if st["past"] else (0, N - 1)
+                go = [frame(st, range(N), c, i / n) for i in range(n + 1)]; back = [max(0, min(N - 1, round(z - (v - a)))) for v in go]
+                video("tr-" + k, [f], [(0, i) for i in [go[0]] * 45 + go + [go[-1]] * 45 + back], w, h, 25, round(a + (z - a) * STILL.get(k, 0.42))); os.remove(f)
+        if part == "overview":
+            w, h, N = 1280, 720, 300; overview(t, w, h, hills(w, h)); o = run("--render-overview", t, w, h, N); c = presets("curves.json")["hyprland"]; go = [max(0, min(N - 1, round(ease(c, i / 36) * (N - 1)))) for i in range(37)]
+            video("ov-zoom", [os.path.join(o, "ov-zoom.bgra")], [(0, i) for i in [0] * 50 + go + [N - 1] * 90 + go[::-1]], w, h, 24, N - 1)
+            video("ov-ring", [os.path.join(o, "ov-ring.bgra")], [(0, i) for i in range(N)], w, h, 25, N // 5)
+
+if "--web" in sys.argv: web(*sys.argv[sys.argv.index("--web") + 1:][:2]); sys.exit()
 if "--readme-carousels" in sys.argv: readme_carousels(); sys.exit()
 if "--readme" in sys.argv: readme(); sys.exit()
 if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
