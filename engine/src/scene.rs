@@ -306,6 +306,7 @@ pub struct Painter {
     pub look: Look,
     /// openings in a row that were too much for the GPU; from the second on without shadows
     pub slow: u32,
+    pub slow_since: std::time::Instant,
     /// HYPRDOWS_FX_REPEAT, see fx.rs
     repeat: u32,
 }
@@ -347,7 +348,7 @@ impl Painter {
             b.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable: true.into(), SrcBlend: D3D11_BLEND_SRC_ALPHA, DestBlend: D3D11_BLEND_INV_SRC_ALPHA, BlendOp: D3D11_BLEND_OP_ADD, SrcBlendAlpha: D3D11_BLEND_ONE, DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA, BlendOpAlpha: D3D11_BLEND_OP_ADD, RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8 };
             dev.CreateBlendState(&b, Some(&mut blend)).map_err(err)?;
             Ok(Painter { dev: dev.clone(), ctx: ctx.clone(), vs: vs.ok_or("vs")?, ps: ps.ok_or("ps")?, vs_full: vf.ok_or("vs")?, ps_blur: pb.ok_or("ps")?, cb: cb.ok_or("cb")?, smp: smp.ok_or("sampler")?, blend: blend.ok_or("blend")?, w: w as f32, h: h as f32,
-                texts: HashMap::new(), icons: HashMap::new(), blurred: None, timer: Timer::new(dev)?, look: Look { light: false, accent: [0.3, 0.6, 1.0] }, slow: 0, repeat: std::env::var("HYPRDOWS_FX_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1) })
+                texts: HashMap::new(), icons: HashMap::new(), blurred: None, timer: Timer::new(dev)?, look: Look { light: false, accent: [0.3, 0.6, 1.0] }, slow: 0, slow_since: std::time::Instant::now(), repeat: std::env::var("HYPRDOWS_FX_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1) })
         }
     }
 

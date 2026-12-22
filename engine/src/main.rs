@@ -245,6 +245,12 @@ fn selftest() -> i32 {
         w.go_exact(start).unwrap(); pump(200);
         // keys while it is still opening
         for ms in [20, 90, 200, 330] { let r = play(&mut w, vec![(ms, digit)]); let ok = w.vd.current().unwrap() == to && r.clean && !w.overlay_up(); let e = play(&mut w, vec![(ms, Key(0x1B))]); check(&format!("a key {ms} ms after opening"), ok && w.vd.current().unwrap() == to && e.clean && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150); }
+        // Alt+F4 closes the overview, never the overlay window
+        let h = w.overlay().unwrap().0; let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); pump(50);
+        let late = h.0 as isize; let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(1200)); let _ = PostMessageW(Some(HWND(late as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); });
+        w.overview().unwrap(); let _ = t.join(); w.go_exact(to).unwrap(); w.go_exact(start).unwrap();
+        check("Alt+F4 closes the overview, not its window", IsWindow(Some(h)).as_bool() && w.last_overview.clean && w.last_stats.frames > 3, String::new());
+        w.new_animator(); w.go_exact(to).unwrap(); check("the taskbar stands still after a new start of the animator too", w.overlay().is_some_and(|o| o.1), String::new()); w.go_exact(start).unwrap();
         let (_, seen) = on_screen(&mut w, 9, |w| for i in 0..4 { play(w, vec![(1000, if i % 2 == 0 { Key(0x1B) } else { digit })]); });
         check("overview is smooth with 16 windows", seen < 2.5 * frame_ms, format!("worst gap on screen {seen:.1} ms at {hz} Hz"));
         w.go_exact(start).unwrap();

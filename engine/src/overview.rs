@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Debug, Clone, Copy)]
-pub enum Ev { Mouse(f32, f32), Down(f32, f32), Up(f32, f32), Wheel(i32), Key(u32), Char(char), Lost }
+pub enum Ev { Mouse(f32, f32), Down(f32, f32), Up(f32, f32), Wheel(i32), Key(u32), Char(char), Lost, Close }
 static OPEN: AtomicBool = AtomicBool::new(false);
 static EVENTS: Mutex<VecDeque<Ev>> = Mutex::new(VecDeque::new());
 pub fn post(e: Ev) { EVENTS.lock().unwrap().push_back(e); }
@@ -31,6 +31,8 @@ pub fn is_open() -> bool { OPEN.load(Ordering::SeqCst) }
 
 /// Messages of the overlay window, while the overview is open.
 pub fn on_message(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+    // the overlay lives as long as the engine: Alt+F4 only closes the overview
+    if m == WM_CLOSE { if is_open() { post(Ev::Close); } return Some(LRESULT(0)); }
     if !is_open() { return None; }
     let at = || ((l.0 & 0xFFFF) as i16 as f32, (l.0 >> 16 & 0xFFFF) as i16 as f32);
     match m {
@@ -40,6 +42,7 @@ pub fn on_message(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         WM_MOUSEWHEEL => post(Ev::Wheel((w.0 >> 16) as u16 as i16 as i32)),
         WM_KEYDOWN => post(Ev::Key(w.0 as u32)),
         WM_CHAR => if let Some(c) = char::from_u32(w.0 as u32).filter(|c| !c.is_control()) { post(Ev::Char(c)) },
+        WM_SYSKEYDOWN | WM_SYSKEYUP | WM_SYSCHAR => if m == WM_SYSKEYDOWN && w.0 == 0x73 { post(Ev::Close) }, // no window menu for Alt
         WM_ACTIVATE if w.0 & 0xFFFF == 0 => post(Ev::Lost),
         _ => return None,
     }
@@ -202,7 +205,7 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
                 act = match e {
                     Ev::Mouse(x, y) => { sc.mouse([x, y]); Act::None } Ev::Down(x, y) => { sc.mouse([x, y]); sc.down([x, y]); Act::None } Ev::Up(x, y) => sc.up([x, y]),
                     Ev::Wheel(d) => sc.scroll(d), Ev::Key(k) => sc.key(k, unsafe { GetKeyState(0x10) } < 0), Ev::Char(c) => sc.text(c),
-                    Ev::Lost if rep.focused => { quiet = true; Act::Cancel } Ev::Lost => Act::None,
+                    Ev::Lost if rep.focused => { quiet = true; Act::Cancel } Ev::Lost => Act::None, Ev::Close => Act::Cancel,
                 };
                 if act == Act::Navigated { (env.sound)(Snd::Step(1)); }
                 if let Act::Move(w, d) = act {
@@ -221,7 +224,7 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
                     Cmd::Overview => act = Act::Cancel, Cmd::Goto(n) | Cmd::Show(n) => act = Act::Pick(n, None),
                     Cmd::Next | Cmd::Prev => { let d = if c == Cmd::Next { -120 } else { 120 }; if sc.scroll(d) == Act::Navigated { (env.sound)(Snd::Step(1)); dirty = true; } }
                     Cmd::Warm | Cmd::Move(_) | Cmd::Last | Cmd::Pin => {}
-                    c => { let quit = matches!(c, Cmd::Quit | Cmd::Reload | Cmd::Preview | Cmd::FocusApp | Cmd::Scratch); later.push(c); if quit { act = Act::Cancel; } }
+                    c => { let quit = matches!(c, Cmd::Quit | Cmd::Preview | Cmd::FocusApp | Cmd::Scratch); later.push(c); if quit { act = Act::Cancel; } }
                 }
             }
             // switched by other means (touchpad, Ctrl+Win+arrow), or the screen changed: get out of the way
@@ -287,8 +290,9 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
                 if sc.phase == Phase::Opening { sc.phase = Phase::Open; sc.time(1.0); starting.push(live::start(&a.dev, order.iter().copied().filter(|h| !missing.contains(h)).collect()).map_err(|e| e.to_string())?); sc.snap = Some(sc.snap.take().ok_or("no picture")?); dirty = true;
                     // a GPU that needs half of every refresh for this alone gets fewer live pictures, and no shadows if it goes on
                     let ms = paint.timer.take(&a.ctx).unwrap_or(0.0);
+                    if paint.slow_since.elapsed().as_secs() > 600 { paint.slow = 0; } // whatever was busy may be gone
                     paint.slow = if ms > period * 0.5 { (paint.slow + 1).min(2) } else if paint.slow >= 2 { 2 } else { 0 };
-                    if paint.slow > 0 { every = 150; crate::config::log(&format!("overview: {ms:.1} ms per frame is much for this GPU, fewer live pictures{}", if paint.slow >= 2 { ", no shadows" } else { "" })); }
+                    if paint.slow > 0 { if ms > period * 0.5 { paint.slow_since = Instant::now(); } every = 150; crate::config::log(&format!("overview: {ms:.1} ms per frame is much for this GPU, fewer live pictures{}", if paint.slow >= 2 { ", no shadows" } else { "" })); }
                 } else { break; }
             }
             clock += if started.elapsed().as_millis() < 100 { gap.min(period * 1.25) } else { gap };

@@ -360,7 +360,7 @@ impl Worker {
         let use_custom = mode == "hyprdows" && (sliding || !(self.cfg.skip_anim_fullscreen && is_fullscreen()));
         let sound = self.cfg.sound.clone();
         if use_custom {
-            if self.anim.as_ref().map_or(true, |a| a.outdated()) { self.anim = None; self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); }
+            if self.anim.as_ref().map_or(true, |a| a.outdated()) { self.anim = None; self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); self.apply_settings(); }
         }
         if let Some(mut anim) = if use_custom { self.anim.take() } else { None } {
             let ids = self.vd.ids()?;
@@ -428,6 +428,7 @@ impl Worker {
         self.vd.wait_native();
         if self.anim.as_ref().is_none_or(|a| a.outdated()) { self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); self.apply_settings(); }
         let Some(mut anim) = self.anim.take() else { crate::input::task_view(); return Ok(()) };
+        let from = self.vd.current_id()?;
         let (mut audio, sound, desks) = (self.audio.take(), self.cfg.sound.clone(), self.vd.count().unwrap_or(1));
         let mut env = crate::overview::Env { vd: &self.vd, cfg: &self.cfg, rx: self.rx.as_ref(), stuck: &self.stuck, sound: &mut |s| {
             use crate::overview::Snd::*;
@@ -437,7 +438,11 @@ impl Worker {
         let r = crate::overview::run(&mut anim, &mut env);
         self.anim = Some(anim); self.audio = audio;
         match r {
-            Ok((later, rep)) => { self.last_overview = rep; self.sync(); for c in later { self.handle(c); } }
+            Ok((later, rep)) => {
+                self.last_overview = rep; self.sync();
+                if SWITCHES.load(Ordering::SeqCst) == 0 && self.vd.current_id()? != from { self.launch_if_empty(self.vd.current()?); }
+                for c in later { self.handle(c); }
+            }
             Err(e) => { crate::config::log(&format!("overview failed ({e}), opening Task View")); crate::input::task_view(); }
         }
         Ok(())
@@ -563,6 +568,9 @@ impl Worker {
 
     /// number the frames for `--watch`
     pub fn mark(&mut self, on: bool) { if let Some(a) = self.anim.as_mut() { a.mark = on.then_some(0); } }
+    /// as after a change of the resolution
+    pub fn new_animator(&mut self) { self.anim = None; }
+    pub fn overlay(&self) -> Option<(HWND, bool)> { self.anim.as_ref().map(|a| (a.hwnd, a.still)) }
     pub fn overlay_up(&self) -> bool { self.anim.as_ref().is_some_and(|a| a.overlay_up()) }
     pub fn go_pub(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, true) }
     pub fn go_exact(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, false) }

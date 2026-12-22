@@ -6,6 +6,7 @@
 use crate::config;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use windows::core::*;
 use windows::Foundation::Collections::IVector;
@@ -33,12 +34,16 @@ fn backup() -> PathBuf { config::dir().join("taskbar-backup.json") }
 
 /// Follow the chosen style. Only acts when the style changed, so a later change in Windows' Settings is respected.
 pub fn follow(hyprland: bool) {
-    if !config::suffix().is_empty() || std::env::var_os("HYPRDOWS_RECORD").is_some() || hyprland == backup().exists() { return; } // dev runs never touch the user's taskbar
-    std::thread::spawn(move || {
+    if !config::suffix().is_empty() || std::env::var_os("HYPRDOWS_RECORD").is_some() { return; } // dev runs never touch the user's taskbar
+    static WANTED: AtomicBool = AtomicBool::new(false);
+    WANTED.store(hyprland, Ordering::SeqCst);
+    // a change takes some seconds: whoever comes next waits, and goes by what is wanted then
+    std::thread::spawn(|| {
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock();
-        if hyprland == backup().exists() { return; }
-        if hyprland { all() } else { restore() }
+        let on = WANTED.load(Ordering::SeqCst);
+        if on == backup().exists() { return; }
+        if on { all() } else { restore() }
     });
 }
 
