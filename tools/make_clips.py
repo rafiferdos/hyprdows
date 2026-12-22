@@ -8,7 +8,7 @@ A film strip is FRAMES pictures of W x H in COLS columns, at a constant speed (s
 import os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-W, H, FRAMES, COLS, S = 320, 180, 48, 8, 4
+W, H, FRAMES, COLS, S = 320, 180, 64, 8, 4
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 STILL = {"curtain": 0.24}  # the moment that shows the style best
 LOOKS = [((59, 91, 219), (116, 143, 252)), ((190, 75, 219), (240, 101, 149)), ((9, 146, 104), (99, 230, 190))]
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as t:
         for k, im in enumerate(fr): strip.paste(im, (k % COLS * W, k // COLS * H))
         strip.save(os.path.join(out, name + ".jpg"), quality=80, optimize=True)
         fr[int(FRAMES * STILL.get(name, 0.42))].save(os.path.join(out, name + ".still.jpg"), quality=88)
-        rows.append((name, [fr[k] for k in (4, 12, 18, 24, 32, 42)]))
+        rows.append((name, [fr[k] for k in (0, 12, 22, 32, 42, 56)]))
     if "--sheet" in sys.argv:
         sheet = Image.new("RGB", (W * 6, (H + 4) * len(rows)))
         for y, (name, ims) in enumerate(rows):

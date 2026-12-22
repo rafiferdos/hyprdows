@@ -12,8 +12,8 @@ public sealed record CurvePreset(string Id, string Name, string Desc, int Ms, fl
     }
 }
 
-/// A transition. Curve and Ms are what it looks best with; Pass: it flies through the desktops in between.
-public sealed record StylePreset(string Id, string Name, string Group, string Desc, bool Pass, string Curve, int Ms);
+/// A transition. Curve and Ms are what it looks best with; Pass: it flies through the desktops in between. Past: an overshoot can be seen.
+public sealed record StylePreset(string Id, string Name, string Group, string Desc, bool Pass, string Curve, int Ms, bool Past);
 
 /// The presets shared with the engine (engine/presets/*.json, embedded in both), and the motion they produce.
 public static class Presets

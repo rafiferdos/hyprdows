@@ -8,7 +8,7 @@ public sealed class SoundPage : Page
     [
         ("Travels with the slide, from one ear to the other",
         [
-            ("swoosh", "Swoosh", "Air rushing past you, for exactly as long as the slide lasts."),
+            ("swoosh", "Swoosh", "Air rushing past you, timed to the slide."),
             ("deep", "Deep sweep", "A low swell that rolls across and settles. Best on headphones or real speakers."),
             ("paper", "Paper", "A sheet turned over beside you, then laid down."),
         ]),

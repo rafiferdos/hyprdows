@@ -13,7 +13,7 @@ namespace Hyprdows;
 /// engine's own shaders at a constant speed (tools/make_clips.py), played along the curve.
 public sealed class Clip : UserControl
 {
-    const int Cols = 8, Frames = 48;
+    const int Cols = 8, Frames = 64;
     const double Hold = 550;
     readonly double _w, _h;
     readonly Image _still = new() { Stretch = Stretch.Fill }, _film = new() { Stretch = Stretch.Fill };
@@ -21,7 +21,7 @@ public sealed class Clip : UserControl
     readonly Canvas _strip = new();
     readonly Stopwatch _sw = new();
     string _style = "", _loaded = "";
-    double _ms; int _k; bool _loop, _running, _vertical;
+    double _ms; int _k; bool _loop, _running, _vertical, _past;
     Func<double, double> _pos = t => t;
 
     public Clip(double width)
@@ -44,7 +44,7 @@ public sealed class Clip : UserControl
     /// pos: time 0..1 -> desktops travelled 0..k
     public void Play(string style, Func<double, double> pos, int k, double ms, bool loop = false)
     {
-        (_style, _pos, _k, _ms, _loop, _vertical) = (style, pos, k, ms, loop, style == "slidevert");
+        (_style, _pos, _k, _ms, _loop, _vertical) = (style, pos, k, ms, loop, style == "slidevert"); _past = Presets.Style(style).Past;
         if (style is "slide" or "slidevert")
         {
             _film.Visibility = Visibility.Collapsed;
@@ -107,7 +107,10 @@ public sealed class Clip : UserControl
         }
         // the curtain's bars have a rhythm of their own and only follow the clock
         double p = _style == "curtain" ? (back ? 1 - t : t) : pos / _k;
-        int f = (int)Math.Round(Math.Clamp(p, 0, 1) * (Frames - 1));
+        // styles that can go past the end have frames for it on both sides (same numbers in engine/src/fx.rs)
+        var (first, last) = _past ? (5, 51) : (0, Frames - 1);
+        double at0 = p < 0 ? pos : p > 1 ? 1 + pos - _k : p; // beyond an end, distance counts in screens
+        int f = Math.Clamp((int)Math.Round(first + at0 * (last - first)), 0, Frames - 1);
         _filmAt.X = -(f % Cols) * _w; _filmAt.Y = -(f / Cols) * _h;
     }
 }

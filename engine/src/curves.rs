@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 pub struct Curve { pub id: String, #[serde(default)] pub bezier: Option<[f32; 4]>, #[serde(default)] pub points: Vec<f32>, #[cfg_attr(not(test), allow(dead_code))] pub ms: u32 }
 #[derive(Deserialize)]
-pub struct Style { pub id: String, pub pass: bool, pub curve: String, pub ms: u32 }
+pub struct Style { pub id: String, pub pass: bool, pub curve: String, pub ms: u32, /** an overshoot can be seen: the desktops themselves move */ pub past: bool }
 
 pub fn curves() -> &'static [Curve] { static C: OnceLock<Vec<Curve>> = OnceLock::new(); C.get_or_init(|| serde_json::from_str(include_str!("../presets/curves.json")).unwrap()) }
 pub fn styles() -> &'static [Style] { static C: OnceLock<Vec<Style>> = OnceLock::new(); C.get_or_init(|| serde_json::from_str(include_str!("../presets/styles.json")).unwrap()) }

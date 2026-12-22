@@ -102,7 +102,7 @@ Swoosh, Deep sweep and Paper travel from one ear to the other with the slide. Th
 
 | Pack | Character | 1 → 3 |
 |---|---|---|
-| **Swoosh** | Air rushing past, for as long as the slide lasts | [play](docs/sounds/swoosh-jump-1-to-3.wav) |
+| **Swoosh** | Air rushing past, timed to the slide | [play](docs/sounds/swoosh-jump-1-to-3.wav) |
 | **Deep sweep** | A low swell that rolls across and settles | [play](docs/sounds/deep-jump-1-to-3.wav) |
 | **Paper** | A sheet turned over, then laid down | [play](docs/sounds/paper-jump-1-to-3.wav) |
 | **Detent** (default) | A soft notch per desktop, then a warm thock | [play](docs/sounds/detent-jump-1-to-3.wav) |

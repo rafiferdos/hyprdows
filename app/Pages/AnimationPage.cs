@@ -10,6 +10,7 @@ public sealed class AnimationPage : Page
     readonly TextBlock _info = new() { Style = Ui.Themed("SecondaryText"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
     readonly List<GridView> _styles = [];
     GridView _curves = null!;
+    readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap, Style = Ui.Themed("SecondaryText") };
     BezierEditor _editor = null!;
     ComboBox _mode = null!;
     Slider _duration = null!, _dist = null!;
@@ -37,6 +38,7 @@ public sealed class AnimationPage : Page
 
             b.Children.Add(Ui.Section("Curve"));
             b.Children.Add(new Wrap(new TextBlock { Text = "How the speed changes on the way. Each preset brings its own duration, and every plot below covers the same 0.9 seconds. Point at one to see it move.", TextWrapping = TextWrapping.Wrap, Style = Ui.Themed("SecondaryText") }));
+            b.Children.Add(new Wrap(_note));
             _curves = Tiles(Presets.Curves.Select(CurveItem));
             _curves.SelectionChanged += (_, e) => { if (!_setting && e.AddedItems.Count > 0) Pick((CurvePreset)((FrameworkElement)e.AddedItems[0]).Tag); };
             b.Children.Add(_curves);
@@ -129,6 +131,9 @@ public sealed class AnimationPage : Page
             "off" => "No animation: the desktop changes instantly.",
             _ => $"{s.Name} \u00b7 {c?.Name ?? $"your curve {A.Bezier[0]:0.##}, {A.Bezier[1]:0.##}, {A.Bezier[2]:0.##}, {A.Bezier[3]:0.##}"} \u00b7 {(s.Pass && A.PassThrough ? $"1 \u2192 3 takes {TotalMs(s):0} ms" : $"{TotalMs(s):0} ms")}",
         };
+        _note.Visibility = on && !s.Past ? Visibility.Visible : Visibility.Collapsed;
+        _note.Text = s.Id == "curtain" ? "Curtain: on screen every bar follows the curve. The picture above always shows the timing Curtain comes with."
+            : $"{s.Name} stops exactly at its end, so Overshoot, Spring and Anticipate only change its timing. To see them swing, pick a transition that moves the desktops, such as Slide, Cube or Card deck.";
         Play();
     }
 

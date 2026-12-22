@@ -2,9 +2,9 @@
 
 ## 2.3.0
 **Smoother**
-- The start of a switch no longer stutters. 2.2 lost two or three refreshes in a row there, every time. In 100 measured switches on an integrated GPU, 2.3 never lost two in a row (`--bench`).
+- The start of a switch no longer stutters. 2.2 lost two or three refreshes in a row there, every time. In 300 measured slides on an integrated GPU at 100 Hz, 286 had no gap longer than two refreshes, and the longest was 30 ms (`--bench`).
 - A late first frame delays the motion instead of skipping the start of the curve.
-- Transitions are drawn by GPU shaders. If a GPU cannot keep up, the effects step down by themselves; without a graphics driver, Windows' own animation is used.
+- Transitions are drawn by GPU shaders. If a GPU cannot keep up, the effects step down by themselves; without a working graphics driver, Windows' own animation is used.
 
 **14 transitions**
 - Minimal: Slide, Slide up, Fade, Slide and fade, Parallax, Zoom. Modern: Curtain, Card deck, Circle reveal, Whip. Fancy: Cube, Liquid, Water ripple, Ribbed glass.
@@ -15,7 +15,7 @@
 - If you used Snappy or Overshoot, you now get the new shape with the duration you had. Curves you drew yourself are untouched.
 
 **12 sound packs in stereo**
-- New: Swoosh, Deep sweep, Key press, Wood knock, Light switch, Paper, Droplet, Notes. The first two and Paper travel from ear to ear for as long as the slide lasts.
+- New: Swoosh, Deep sweep, Key press, Wood knock, Light switch, Paper, Droplet, Notes. The first two travel from ear to ear with the slide, for up to 1.2 seconds. Paper turns over beside you on the way.
 - All packs are equally loud now. The four older ones are a little quieter than before at the same volume setting.
 
 **App**

@@ -51,7 +51,32 @@ pub struct Moment<'a> {
     pub cfg: &'a AnimCfg,
 }
 
-pub struct Renderer { ctx: ID3D11DeviceContext, dev: ID3D11Device, vs: ID3D11VertexShader, ps: HashMap<String, ID3D11PixelShader>, cb: ID3D11Buffer, smp: ID3D11SamplerState, w: u32, h: u32 }
+pub struct Renderer { ctx: ID3D11DeviceContext, dev: ID3D11Device, vs: ID3D11VertexShader, ps: HashMap<String, ID3D11PixelShader>, cb: ID3D11Buffer, smp: ID3D11SamplerState, w: u32, h: u32, timer: Timer,
+    /// HYPRDOWS_FX_REPEAT=n draws every frame n times, to act as a weak GPU in tests
+    repeat: u32 }
+
+/// How long the GPU takes for a frame. The CPU cannot tell: it is told "done" while Windows is still dropping the frame.
+/// One frame is measured at a time and read some frames later, so nothing waits for it.
+struct Timer { freq: ID3D11Query, from: ID3D11Query, to: ID3D11Query, busy: bool, sum: f32, n: u32 }
+impl Timer {
+    fn new(dev: &ID3D11Device) -> Res<Timer> {
+        let q = |k| { let mut q = None; unsafe { dev.CreateQuery(&D3D11_QUERY_DESC { Query: k, MiscFlags: 0 }, Some(&mut q)).map_err(err)?; } q.ok_or_else(|| "no query".to_string()) };
+        Ok(Timer { freq: q(D3D11_QUERY_TIMESTAMP_DISJOINT)?, from: q(D3D11_QUERY_TIMESTAMP)?, to: q(D3D11_QUERY_TIMESTAMP)?, busy: false, sum: 0.0, n: 0 })
+    }
+    /// Collects the last measurement if it is ready. True: free to measure this frame.
+    fn ready(&mut self, x: &ID3D11DeviceContext) -> bool {
+        if !self.busy { return true; }
+        let (mut d, mut a, mut b) = (D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default(), 0u64, 0u64);
+        // GetData also succeeds with "not yet" (S_FALSE), which leaves the values at 0
+        unsafe {
+            let _ = x.GetData(&self.freq, Some(&mut d as *mut _ as *mut _), size_of_val(&d) as u32, 0);
+            let _ = x.GetData(&self.from, Some(&mut a as *mut _ as *mut _), 8, 0); let _ = x.GetData(&self.to, Some(&mut b as *mut _ as *mut _), 8, 0);
+        }
+        if d.Frequency == 0 || a == 0 || b == 0 { return false; }
+        if !d.Disjoint.as_bool() && b > a { self.sum += (b - a) as f32 * 1000.0 / d.Frequency as f32; self.n += 1; }
+        self.busy = false; true
+    }
+}
 
 const HLSL: &str = include_str!("fx.hlsl");
 
@@ -85,7 +110,7 @@ impl Renderer {
             dev.CreateBuffer(&d, None, Some(&mut cb)).map_err(err)?;
             let s = D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP, AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ComparisonFunc: D3D11_COMPARISON_NEVER, MaxAnisotropy: 1, ..Default::default() };
             dev.CreateSamplerState(&s, Some(&mut smp)).map_err(err)?;
-            Ok(Renderer { ctx: ctx.clone(), dev: dev.clone(), vs: vs.ok_or("no vs")?, ps: HashMap::new(), cb: cb.ok_or("no cb")?, smp: smp.ok_or("no sampler")?, w, h })
+            Ok(Renderer { ctx: ctx.clone(), dev: dev.clone(), vs: vs.ok_or("no vs")?, ps: HashMap::new(), cb: cb.ok_or("no cb")?, smp: smp.ok_or("no sampler")?, w, h, timer: Timer::new(dev)?, repeat: std::env::var("HYPRDOWS_FX_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1) })
         }
     }
 
@@ -97,6 +122,12 @@ impl Renderer {
         unsafe { self.dev.CreatePixelShader(&compile(entry, s!("ps_4_0"))?, None, Some(&mut ps)).map_err(err)?; }
         self.ps.insert(style.into(), ps.ok_or("no ps")?);
         Ok(())
+    }
+
+    /// Average GPU time per frame since the last call, ms.
+    pub fn gpu_ms(&mut self) -> Option<f32> {
+        self.timer.ready(&self.ctx); let t = &mut self.timer;
+        let r = (t.n > 0).then(|| t.sum / t.n as f32); (t.sum, t.n) = (0.0, 0); r
     }
 
     pub fn view(&self, t: &Tex) -> Res<ID3D11RenderTargetView> {
@@ -128,7 +159,10 @@ impl Renderer {
             x.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
             x.PSSetSamplers(0, Some(&[Some(self.smp.clone())]));
             x.PSSetShaderResources(0, Some(&[srv(prev), srv(Some(a)), srv(Some(b)), srv(next)]));
-            x.Draw(3, 0);
+            let timed = self.timer.ready(x);
+            if timed { x.Begin(&self.timer.freq); x.End(&self.timer.from); }
+            for _ in 0..self.repeat { x.Draw(3, 0); }
+            if timed { x.End(&self.timer.to); x.End(&self.timer.freq); self.timer.busy = true; }
             // unbind, so the pictures can be copied into again
             x.PSSetShaderResources(0, Some(&[None, None, None, None]));
             x.OMSetRenderTargets(None, None);
@@ -184,10 +218,13 @@ pub fn selftest(kind: D3D_DRIVER_TYPE, label: &str, w: u32, h: u32) -> Res<i32> 
     for s in crate::curves::styles() {
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
         let n = if s.pass { 3 } else { 2 };
-        let (mut bad, mut same) = (0, false);
+        let (mut bad, mut same, mut wrong_past) = (0, false, false);
         for (dir, quality) in [(1, 2), (-1, 2), (1, 1)] { for ptr in [[0.5, 0.5], [0.02, 0.97]] {
             let frame = |b: &mut Bench, pos: f32, raw: f32| -> Res<Vec<u32>> { let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir, vel: 0.05, quality, ptr, ink: [0.1; 3], cfg: &cfg }; let v = b.view.clone(); b.r.draw(&v, &m)?; b.read() };
             bad = bad.max(worst(&frame(&mut b, 0.0, 0.0)?, &px[0])).max(worst(&frame(&mut b, n as f32 - 1.0, 1.0)?, &px[n - 1]));
+            // same moment, with and without going past the end
+            let past = frame(&mut b, n as f32 - 1.0, 0.8)? != frame(&mut b, n as f32 - 0.9, 0.8)?;
+            if past != s.past { wrong_past = true; }
             let mid = frame(&mut b, (n - 1) as f32 * 0.5 - 0.1, 0.45)?; same |= px.iter().any(|p| worst(&mid, p) == 0);
         } }
         // cost of a frame in the middle, averaged over a batch
@@ -196,8 +233,8 @@ pub fn selftest(kind: D3D_DRIVER_TYPE, label: &str, w: u32, h: u32) -> Res<i32> 
         let v = b.view.clone(); b.r.draw(&v, &m)?; b.read()?;
         let t = std::time::Instant::now(); for _ in 0..count { b.r.draw(&v, &m)?; } b.read()?;
         let ms = t.elapsed().as_secs_f32() * 1000.0 / count as f32;
-        let ok = bad == 0 && !same; if !ok { fails += 1; }
-        println!("{} {label} {:<10} ends differ by {bad}/255{}, {ms:.2} ms per frame", if ok { "PASS" } else { "FAIL" }, s.id, if same { ", middle shows no effect" } else { "" });
+        let ok = bad == 0 && !same && !wrong_past; if !ok { fails += 1; }
+        println!("{} {label} {:<10} ends differ by {bad}/255{}{}, {ms:.2} ms per frame", if ok { "PASS" } else { "FAIL" }, s.id, if same { ", middle shows no effect" } else { "" }, if wrong_past { ", overshoot is not as styles.json says" } else { "" });
     }
     Ok(fails)
 }
@@ -211,7 +248,10 @@ pub fn clips(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frame
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
         let n = if s.pass { 3 } else { 2 }; let mut film = Vec::new();
         for f in 0..frames {
-            let raw = f as f32 / (frames - 1) as f32; let pos = raw * (n - 1) as f32;
+            // some frames beyond both ends, for the curves that go there (same numbers in app/Controls/Clip.cs)
+            let (k, f) = ((n - 1) as f32, f as f32); let (first, last) = if s.past { (5.0, 51.0) } else { (0.0, (frames - 1) as f32) };
+            let at = (f - first) / (last - first);
+            let pos = if at < 0.0 { at } else if at > 1.0 { k + at - 1.0 } else { at * k }; let raw = (pos / k).clamp(0.0, 1.0);
             let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir: 1, vel: 0.1 * (raw * 3.1416).sin(), quality: 2, ptr: [0.62, 0.42], ink: ink(true), cfg: &cfg };
             let v = b.view.clone(); b.r.draw(&v, &m)?; for p in b.read()? { film.extend(p.to_le_bytes()); }
         }

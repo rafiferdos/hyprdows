@@ -42,7 +42,7 @@ What made it smooth, found by measuring on an integrated GPU at 100 Hz:
 - Alpha-blended or DirectComposition overlays were much slower (up to 120 ms for a frame).
 - During the first 100 ms the animation clock advances at most 1.25 refreshes per frame, so a late frame delays the motion instead of skipping it.
 
-Presets live in `engine/presets/*.json` (written by `tools/make_curves.py`) and are embedded in both programs. `curves.rs` turns them into positions: overshoot and bounce are measured in one screen, however far the jump. If frames take longer than 1.5 refreshes in two switches in a row, `quality` drops (full, reduced, plain slide) for ten minutes. With no hardware adapter the animator declines and Windows' animation is used. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.
+Presets live in `engine/presets/*.json` (written by `tools/make_curves.py`) and are embedded in both programs. `curves.rs` turns them into positions: overshoot and bounce are measured in one screen, however far the jump. The GPU time of the frames is measured with timestamp queries (the CPU side cannot see frames that Windows drops). If it is over 38 % of a refresh in two switches in a row, `quality` drops (full, reduced, plain slide) for ten minutes. `HYPRDOWS_FX_REPEAT=8` draws every frame eight times, to try this on a fast PC. With no working display driver the animator declines and Windows' animation is used. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.
 
 Checks:
 

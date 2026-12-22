@@ -65,7 +65,8 @@ pub struct Worker {
     prev: usize,
     last_idx: usize,
     pub last_fps: f32,
-    deferred: Vec<(Instant, String, bool)>,
+    /// landing sounds that are due later: pack, semitones, side
+    deferred: Vec<(Instant, String, f32, f32)>,
     last_sig: String,
     last_names: Instant,
     tray_idx: usize,
@@ -205,12 +206,12 @@ impl Worker {
         }
     }
 
-    /// Landing sound of a preview plays 140 ms after the tick without blocking the worker.
+    /// Landing sounds that come a moment later, without blocking the worker.
     fn flush_deferred(&mut self) {
         let now = Instant::now(); let s = self.cfg.sound.clone();
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred).into_iter().partition(|d| d.0 <= now);
         self.deferred = rest;
-        for (_, pack, _) in due { let st = if pack == "notes" { note(2) } else { 0.0 }; self.play(&pack, Part::Land, s.volume, s.pitch + st, 0.6, 0.6); }
+        for (_, pack, st, x) in due { self.play(&pack, Part::Land, s.volume, s.pitch + st, x, x); }
     }
 
     fn play(&mut self, pack: &str, part: Part, vol: f32, pitch: f32, from: f32, to: f32) {
@@ -271,7 +272,7 @@ impl Worker {
                 let s = self.cfg.sound.clone();
                 let gap = if Audio::travels(&p) { self.play(&p, Part::Go(500.0), s.volume, s.pitch, -0.9, 0.9); 420 }
                     else { let st = if p == "notes" { note(1) } else { 0.0 }; self.play(&p, Part::Tick, s.volume, s.pitch + st, -0.6, -0.6); 160 };
-                self.deferred.push((Instant::now() + Duration::from_millis(gap), p.clone(), true));
+                self.deferred.push((Instant::now() + Duration::from_millis(gap), p.clone(), if p == "notes" { note(2) } else { 0.0 }, 0.6));
                 crate::config::log(&format!("sound preview '{p}' vol={:.2} err='{}'", s.volume, self.audio_err));
             }
             Cmd::Preview => { let cur = self.vd.current()?; let n = self.vd.count()?; let t = if cur + 1 < n { cur + 1 } else { cur.saturating_sub(1) }; if t != cur { self.go_inner(t, false)?; std::thread::sleep(Duration::from_millis(300)); self.go_inner(cur, false)?; } }
@@ -347,8 +348,8 @@ impl Worker {
                     }
                     self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
                     self.last_stats = st;
-                    crate::config::log(&format!("{} {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms, shell settled {}, live picture {}, held {:.0} ms{}{}", self.cfg.animation.style, from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms,
-                        st.settle_ms.map_or("not seen".into(), |m| format!("{m:.0} ms")), st.live_ms.map_or("no".into(), |m| format!("after {m:.0} ms")), st.hold_ms, if st.clean { "" } else { ", end picture may be early" }, if st.interrupted { ", retargeted" } else { "" }));
+                    crate::config::log(&format!("{} {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms, shell settled {}, live picture {}, GPU {:.1} ms, held {:.0} ms{}{}", self.cfg.animation.style, from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms,
+                        st.settle_ms.map_or("not seen".into(), |m| format!("{m:.0} ms")), st.live_ms.map_or("no".into(), |m| format!("after {m:.0} ms")), st.gpu_ms.unwrap_or(0.0), st.hold_ms, if st.clean { "" } else { ", end picture may be early" }, if st.interrupted { ", retargeted" } else { "" }));
                     return Ok(());
                 }
                 Err(e) => crate::config::log(&format!("custom animation failed ({e}), using native")),
@@ -357,8 +358,12 @@ impl Worker {
         if let Some(a) = self.anim.as_mut() { a.release(); }
         // no wait after a native switch: it would block the next key press for the whole animation
         if mode == "off" { self.vd.switch_instant(to)?; } else { self.vd.switch_native(to)?; }
-        if mode != "off" { Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 350.0, dir }, from, to); }
-        else if sound.pack == "swoosh" { Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 180.0, dir }, from, to); } // it has no landing
+        if mode != "off" && Audio::travels(&sound.pack) {
+            Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 350.0, dir }, from, to);
+            self.deferred.push((Instant::now() + Duration::from_millis(280), sound.pack.clone(), 0.0, if sound.pan { dir as f32 * 0.6 } else { 0.0 }));
+            return Ok(());
+        }
+        if sound.pack == "swoosh" { Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 180.0, dir }, from, to); } // it has no landing
         Self::snd(&mut self.audio, &sound, &AnimEvent::Land { dir }, from, to);
         Ok(())
     }

@@ -40,6 +40,8 @@ pub struct Stats {
     pub clean: bool,
     /// ms from the switch to the live picture of the new desktop (None: a remembered picture was used)
     pub live_ms: Option<f32>,
+    /// what drawing one frame costs the GPU
+    pub gpu_ms: Option<f32>,
 }
 
 pub struct Animator {
@@ -78,6 +80,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
 
 fn qpc() -> i64 { let mut t = 0i64; unsafe { let _ = QueryPerformanceCounter(&mut t); } t }
 
+/// Drawn by the CPU. Without a working display driver the main adapter is the "Microsoft Basic Render Driver", which then
+/// does not carry the software flag (DXGI overview, "Enumerating adapters").
+fn software(vendor: u32, device: u32, flags: u32) -> bool { flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || (vendor, device) == (0x1414, 0x8c) }
+
 /// (quality, slow switches in a row) after one more switch: two slow ones in a row cost one level.
 fn step_down(quality: u8, slow: u8, too_slow: bool) -> (u8, u8) {
     if !too_slow { (quality, 0) } else if slow + 1 >= 2 && quality > 0 { (quality - 1, 0) } else { (quality, (slow + 1).min(2)) }
@@ -85,7 +91,8 @@ fn step_down(quality: u8, slow: u8, too_slow: bool) -> (u8, u8) {
 
 #[cfg(test)]
 mod tests {
-    use super::step_down;
+    use super::{software, step_down};
+    #[test] fn the_basic_driver_is_not_a_gpu() { assert!(software(0x1414, 0x8c, 0)); assert!(software(1, 1, 2)); assert!(!software(0x1002, 0x164e, 0)); }
     #[test] fn weak_gpus_step_down_and_one_hiccup_does_not() {
         let run = |slow: &[bool]| slow.iter().fold((2, 0), |(q, s), &x| step_down(q, s, x)).0;
         assert_eq!(run(&[true, false, true, false]), 2); assert_eq!(run(&[true; 2]), 1); assert_eq!(run(&[true; 4]), 0); assert_eq!(run(&[true; 300]), 0);
@@ -111,7 +118,7 @@ impl Animator {
             let _ = dxgi.SetGPUThreadPriority(7); // smoother under GPU load; fails harmlessly without the privilege
             let adapter = dxgi.GetAdapter().map_err(e)?;
             // no GPU driver: leave the animation to Windows
-            if adapter.cast::<IDXGIAdapter1>().and_then(|a| a.GetDesc1()).is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0) { return Err("no GPU".into()); }
+            if adapter.cast::<IDXGIAdapter1>().and_then(|a| a.GetDesc1()).is_ok_and(|d| software(d.VendorId, d.DeviceId, d.Flags)) { return Err("no GPU driver".into()); }
             // primary output = the one whose desktop rect starts at 0,0
             let mut out = None; let mut i = 0;
             while let Ok(o) = adapter.EnumOutputs(i) { let d = o.GetDesc().map_err(e)?; if d.DesktopCoordinates.left == 0 && d.DesktopCoordinates.top == 0 { out = Some(o); break; } if out.is_none() { out = Some(o); } i += 1; }
@@ -158,6 +165,7 @@ impl Animator {
 
     /// Compile a style's shader now rather than during the next switch.
     pub fn prepare(&mut self, id: &str) {
+        (self.quality, self.slow) = (2, 0); // called when the settings change: a new style gets a fair try
         if let Err(e) = self.fx.prepare(&style(id).id) { crate::config::log(&e); }
     }
 
@@ -379,6 +387,7 @@ impl Animator {
             }
             st.hold_ms = hold.elapsed().as_secs_f32() * 1000.0;
         }
+        st.gpu_ms = self.fx.gpu_ms();
         self.rate(&st, period);
         // the picture may still show the old windows
         if !known && st.live_ms.is_none() && !self.record { self.snaps.remove(&to); }
@@ -390,8 +399,10 @@ impl Animator {
     fn rate(&mut self, st: &Stats, period: f32) {
         if st.interrupted || st.frames < 8 { return; }
         let before = self.quality;
-        (self.quality, self.slow) = step_down(self.quality, self.slow, st.ms / st.frames as f32 > period * 1.5);
-        if self.quality < before { self.lowered = Instant::now(); crate::config::log(&format!("animation quality lowered to {} ({:.0} ms per frame)", self.quality, st.ms / st.frames as f32)); }
+        // Windows needs the rest of the refresh to put the frame on screen: at 100 Hz, frames of 4 ms and more got lost
+        let slow = st.gpu_ms.is_some_and(|m| m > period * 0.38) || st.ms / st.frames as f32 > period * 1.5;
+        (self.quality, self.slow) = step_down(self.quality, self.slow, slow);
+        if self.quality < before { self.lowered = Instant::now(); crate::config::log(&format!("animation quality lowered to {} (GPU {:.1} ms, frame {:.0} ms)", self.quality, st.gpu_ms.unwrap_or(0.0), st.ms / st.frames as f32)); }
     }
 }
 
