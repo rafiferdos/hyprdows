@@ -205,6 +205,25 @@ if "--carousels" in sys.argv:  # large pictures of every carousel: --carousels <
     to = sys.argv[sys.argv.index("--carousels") + 1]; os.makedirs(to, exist_ok=True)
     for k, v in carousels(1920, 1080, 0, light="light" in sys.argv).items(): v[0].save(os.path.join(to, k + ".png"))
     sys.exit()
+def readme_carousels():
+    """docs/img/alt-tab.gif (four carousels one after another) and carousels.gif (all at once)."""
+    img = os.path.join(root, "docs", "img"); S = (860, 484); names = {c["id"]: c for c in json.load(open(os.path.join(root, "engine", "presets", "carousels.json"), encoding="utf-8"))}; seq = []
+    for k in ("globe", "vortex", "helix", "fan"):
+        fr = [f.resize(S, Image.LANCZOS) for f in carousels(1280, 720, 96, k)["car-" + k]]  # 2.4 s: one window on, and back
+        keys = lambda im: keycaps(im, ["Alt", "Tab"])
+        seq += [(keys(fr[0]), 350)] + [(keys(f), 40) for f in fr[1:34:2]] + [(fr[40], 450)]
+    gif(os.path.join(img, "alt-tab.gif"), seq, 200, [0, 9, 19, 28, 38, 47, 57, 66])
+    films = carousels(960, 540, 64); W, H, G, L = 186, 105, 8, 22; f = ImageFont.truetype("segoeuib.ttf", 13); rows = [[k for k in names if names[k]["group"] == g] for g in ("Classic", "Space", "Places")]
+    small = {k: [i.resize((W, H), Image.LANCZOS) for i in films["car-" + k]] for k in names}
+    def sheet(j):
+        im = Image.new("RGB", (5 * W + 6 * G, 3 * (H + L) + 4 * G), (13, 12, 28)); d = ImageDraw.Draw(im)
+        for y, row in enumerate(rows):
+            x0 = (im.width - len(row) * W - (len(row) - 1) * G) // 2
+            for x, k in enumerate(row): at = (x0 + x * (W + G), G + y * (H + L + G)); im.paste(small[k][j], at); d.text((at[0] + W / 2, at[1] + H + L / 2), names[k]["name"], font=f, anchor="mm", fill=(226, 226, 242))
+        return im
+    gif(os.path.join(img, "carousels.gif"), [(sheet(j), 40) for j in range(0, 28)] + [(sheet(29), 700)] + [(sheet(j), 40) for j in range(32, 60)] + [(sheet(63), 700)], 220, [0, 6, 12, 28, 34, 45])
+
+if "--readme-carousels" in sys.argv: readme_carousels(); sys.exit()
 if "--readme" in sys.argv: readme(); sys.exit()
 if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
     to = sys.argv[sys.argv.index("--overview") + 1]; os.makedirs(to, exist_ok=True)

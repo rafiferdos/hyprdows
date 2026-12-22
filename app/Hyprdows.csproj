@@ -21,7 +21,8 @@
     <Version>2.5.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- not the whole Microsoft.WindowsAppSDK: its AI, search and widget parts are 60 MB the app never uses -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\Hyprdows.ico;Assets\icon.png;Assets\author.png;Assets\clips\*.jpg" CopyToOutputDirectory="PreserveNewest" />

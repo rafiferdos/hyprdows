@@ -9,7 +9,8 @@ Requirements: Windows 11, Rust (stable, MSVC), .NET 10 SDK.
 ```powershell
 cd engine; cargo test --release          # hook logic, bezier, config, sound sanity
 cd ..; .\build.ps1                       # builds engine + app into dist\Hyprdows
-.\dist\Hyprdows\hyprdows-engine.exe --selftest   # real animated switches on your screen
+.\dist\Hyprdows\hyprdows-engine.exe --selftest   # real animated switches on your screen, don't touch anything meanwhile
+.\installer\build.ps1                    # dist\Hyprdows-Setup.exe, needs Inno Setup 6
 ```
 
 Handy environment variables: `HYPRDOWS_CONFIG_DIR` (use a separate config/log folder), `HYPRDOWS_RECORD=1` (leave the animation overlay visible to screen recorders and never touch the autostart entry).

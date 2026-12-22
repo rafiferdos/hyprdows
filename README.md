@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/img/icon.png" alt="Hyprdows icon: two staggered desktops joined by a bar" width="96"></p>
 <h1 align="center">Hyprdows: Hyprland-style workspaces for Windows 11</h1>
-<p align="center"><b>Fly through your workspaces and windows.</b><br>A live workspace overview, a 3D ring of your open windows, instant <b>Win+1–9</b> virtual desktop switching<br>and 16 GPU-drawn transitions. Free, open source, written in Rust.</p>
+<p align="center"><b>Alt+Tab, but beautiful.</b><br>13 animated 3D window switchers for <b>Alt+Tab</b>, a live workspace overview, instant <b>Win+1–9</b> virtual desktop switching<br>and 16 GPU-drawn transitions. Free, open source, written in Rust.</p>
 
 <p align="center">
   <a href="https://github.com/rafiferdos/hyprdows/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rafiferdos/hyprdows?style=flat-square&color=5C7CFA"></a>
@@ -11,8 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/rafiferdos/hyprdows/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/rafiferdos/hyprdows/releases/latest/download/Hyprdows-Setup.exe"><img alt="Download Hyprdows for Windows 11" src="https://img.shields.io/badge/Download-Hyprdows--Setup.exe-5C7CFA?style=for-the-badge&logo=windows11&logoColor=white"></a>
+</p>
+
+<p align="center">
   <a href="#all-features">All features</a> ·
+  <a href="#thirteen-carousels">Carousels</a> ·
   <a href="#install">Install</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="#faq">FAQ</a> ·
@@ -20,20 +24,40 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/ring.gif" alt="Window switcher for Windows 11: flying into a workspace, its open windows leave their places and form a 3D ring with floor reflections that turns, zooms in and flies back out" width="860">
+  <img src="docs/img/alt-tab.gif" alt="Alt+Tab replacement for Windows 11: open windows circle a planet, spiral out of a black hole, climb a helix and fan out like a hand of cards" width="860">
 </p>
 
-<p align="center"><sub>The window ring, drawn by the engine over made-up windows. On your PC they are your real windows, live.</sub></p>
+<p align="center"><sub>Globe, Vortex, Helix and Card Fan, drawn by the engine over made-up windows. On your PC they are your real windows, live.</sub></p>
 
 ---
 
-## A 3D ring of your windows
+## A better Alt+Tab
 
-Press **Win+Tab** and you see every workspace. Press it **again** and you fly into the active one: its windows leave their places and form a **ring in space**, the last used one in front, with depth, reflections on the floor and a glow in your accent colour.
+Hold **Alt**, press **Tab**, and your windows come to the front one by one, in 3D, last used first. Let go and you are there. **A quick tap goes straight to the last window**, as fast as you are used to.
+
+- **All your windows, from every virtual desktop**, each with the number of its workspace. Or only the current one, if you prefer.
+- **Shift+Tab** goes back, **Esc** stays where you are, the arrow keys, a click, dragging and the mouse wheel work too.
+- Turn it on during setup or on the Carousel page. Off, Windows' own Alt+Tab is back at once.
+
+## Thirteen carousels
+
+<p align="center">
+  <img src="docs/img/carousels.gif" alt="Thirteen animated 3D task switchers for Windows 11 side by side: ring, covers, time tunnel, card fan, deck, helix, globe, vortex, constellation, ferris wheel, panorama, gallery and domino" width="860">
+</p>
+
+Every one has its own shape, movement, light and sound. Choose how fast it turns, how deep it reaches and whether the floor is a mirror.
+
+## Fly into a workspace
+
+<p align="center">
+  <img src="docs/img/ring.gif" alt="Window switcher for Windows 11: flying into a workspace, its open windows leave their places and form a 3D ring with floor reflections that turns, zooms in and flies back out" width="860">
+</p>
+
+Press **Win+Tab** and you see every workspace. Press it **again** and you fly into the active one: its windows leave their places and form your carousel, the last used one in front.
 
 - **Win+Tab once more**, or the arrow keys, brings the next window to the front.
-- **The mouse wheel zooms.** From the workspaces into the ring, closer, straight into the window in front, and all the way back out.
-- **Grab the ring and give it a push.** It rolls on and stops with a window in front.
+- **The mouse wheel zooms.** From the workspaces into the carousel, closer, straight into the window in front, and all the way back out.
+- **Grab it and give it a push.** It rolls on and stops with a window in front.
 - **Minimized windows are in it too**, with their last picture or their icon.
 
 ## Every workspace at a glance
@@ -88,6 +112,7 @@ Twelve stereo sound packs: a soft tick per desktop you pass and a landing, panne
 
 | | Windows 11 | With Hyprdows |
 |---|---|---|
+| Alt+Tab | A flat grid of windows | **13 animated 3D carousels** |
 | Go to desktop N | Ctrl+Win+←/→, one step at a time | **Win+1…9**, directly |
 | Send a window to desktop N | Through Task View | **Win+Shift+1…9** |
 | Overview of all desktops | Task View: windows of one desktop at a time | **All desktops with all their windows, live** |
@@ -105,7 +130,8 @@ Twelve stereo sound packs: a soft tick per desktop you pass and a landing, panne
 |---|---|
 | ⌨️ **Win+1…9** | Switch desktop, and create it if it doesn't exist yet. On the desktop you're already on it jumps back to the previous one (back-and-forth). **Win+\`** toggles the last desktop. |
 | 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it, or stay where you are. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
-| 🎡 **Window ring** | **Win+Tab** twice: the windows of a workspace as a 3D ring to turn, spin and zoom. |
+| 🔄 **Alt+Tab** | Your windows in 3D, last used first, from all workspaces. A quick tap goes to the last one. Optional. |
+| 🎡 **13 carousels** | Ring, Covers, Time Tunnel, Card Fan, Deck, Helix, Globe, Vortex, Constellation, Ferris Wheel, Panorama, Gallery, Domino. For Alt+Tab, and for **Win+Tab** twice. |
 | 🔭 **Overview** | **Win+Tab:** all workspaces and windows, live, with drag and drop and search. Mouse, wheel and keyboard. |
 | 🧱 **One taskbar for all** | Hyprland style: apps of every workspace on the taskbar and in Alt+Tab. |
 | 🖱️ **Win + mouse wheel** | Hold Win and scroll to go to the previous or next desktop. |
@@ -144,11 +170,13 @@ Twelve stereo sound packs: a soft tick per desktop you pass and a landing, panne
 
 Requires **Windows 11 24H2 or newer** (the virtual desktop interface layout it uses).
 
-1. Download `Hyprdows-x.y.z-win-x64.zip` from the [latest release](https://github.com/rafiferdos/hyprdows/releases/latest).
-2. Extract it and **double-click `Install.cmd`**.
-3. Choose your style, and press **Win+2**.
+1. Download **[Hyprdows-Setup.exe](https://github.com/rafiferdos/hyprdows/releases/latest/download/Hyprdows-Setup.exe)** (about 65 MB).
+2. Double-click it, then **Next** and **Install**. No administrator rights needed.
+3. Choose your style, and press **Win+2** or **Alt+Tab**.
 
-It is self-contained (about 290 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows. Updating keeps your settings.
+> **"Windows protected your PC"?** Windows shows this for new programs without a paid signature. Click **More info**, then **Run anyway**. The program is open source, and the SHA-256 checksum of the file is on the [release page](https://github.com/rafiferdos/hyprdows/releases/latest).
+
+Everything it needs is included (about 230 MB installed). It goes to `%LOCALAPPDATA%\Hyprdows` and starts with Windows. A newer setup file updates it and keeps your settings. `Hyprdows-Setup.exe /SILENT` installs without questions.
 
 **From source** (Rust + .NET 10 SDK):
 
@@ -156,10 +184,10 @@ It is self-contained (about 290 MB extracted: it bundles .NET and the Windows Ap
 git clone https://github.com/rafiferdos/hyprdows.git
 cd hyprdows
 .\build.ps1
-.\install.ps1
+.\install.ps1            # or .\installer\build.ps1 for a setup file (needs Inno Setup 6)
 ```
 
-To remove it, use Settings → Apps → Installed apps → Hyprdows (your settings are kept).
+To remove it, use Settings → Apps → Installed apps → Hyprdows (your settings are kept, and the taskbar options of Windows go back to what they were).
 
 The engine lives in the tray. Open the settings from the Start menu or by double-clicking the tray icon.
 
@@ -169,7 +197,8 @@ The engine lives in the tray. Open the settings from the Start menu or by double
 |---|---|
 | `Win + 1` – `9` | Go to desktop N (creates it if missing). On the current desktop: back to the previous one |
 | `Win + Shift + 1` – `9` | Move the active window to desktop N and follow it |
-| `Win + Tab` | Hyprland style: overview, then the window ring, then the next window |
+| `Alt + Tab` | If turned on: next window. `Shift` goes back, `Esc` stays. A quick tap goes to the last window |
+| `Win + Tab` | Hyprland style: overview, then the carousel, then the next window |
 | `Win + \`` | Toggle to the last desktop |
 | `Win + Shift + P` | Pin / unpin the window on all desktops |
 | `Win + Shift + X` | Mark the focused window as the scratchpad (again: clear it) |
@@ -177,14 +206,14 @@ The engine lives in the tray. Open the settings from the Start menu or by double
 | `Win` + mouse wheel | Previous / next desktop |
 | `Win + Shift + ←` / `→` | Previous / next desktop |
 
-In the overview and the ring:
+In the overview and the carousel:
 
 | Key | Action |
 |---|---|
 | Mouse wheel | Zoom in, up to entering the front window, or out |
-| `←` `→` | Previous / next workspace, or window in the ring |
+| `←` `→` | Previous / next workspace, or window in the carousel |
 | `↑` `↓` | Another workspace |
-| `Tab` | Mark the next window, or turn the ring |
+| `Tab` | Mark the next window, or turn the carousel |
 | `1` – `9` | Go to that workspace |
 | Letters | Find a window by title or program |
 | `Enter` / `Esc` | Go there / one step back |
@@ -251,13 +280,14 @@ The samples are exported straight from the engine (`hyprdows-engine.exe --export
 
 ## How it works
 
-An opaque overlay (kept ready and merely hidden from view between switches, so it never flashes) shows the old desktop, the desktop is switched instantly underneath, and a shader plays the transition between the two pictures along the chosen curve. A second key press mid-slide continues from the picture on screen. The overview captures each window on the GPU and places it as a rectangle in space, so the flight from its spot on the desktop into the ring is one motion that can turn around at any moment. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+An opaque overlay (kept ready and merely hidden from view between switches, so it never flashes) shows the old desktop, the desktop is switched instantly underneath, and a shader plays the transition between the two pictures along the chosen curve. A second key press mid-slide continues from the picture on screen. The overview captures each window on the GPU and places it as a rectangle in space, so the flight from its spot on the desktop into the carousel is one motion that can turn around at any moment. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Troubleshooting
 
 Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (General → Diagnostics → Open log). Each Win+key press is logged with the modifiers it saw and the action it chose, only while Win is held; other keys are never logged.
 
 - **Win+N does nothing:** open General → Diagnostics. The engine reinstalls its hook automatically if Windows removes it and reacquires the shell interfaces after an Explorer restart; the log says when.
+- **Windows' own Alt+Tab appears:** that happens in front of a fullscreen game, while an app running as administrator is in front, and when the engine is paused.
 - **Win+Tab still opens Task View:** the overview belongs to Hyprland style. Choose it on the Home page.
 - **No sound:** Sound → Play, or General → Test sound. A failing XAudio2 call is shown in the app and logged.
 - **The overview stutters:** turn off "Live windows" on the Overview page.
@@ -273,7 +303,7 @@ Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (Genera
 - While an app running as administrator has focus, Windows does not deliver hotkeys to Hyprdows, and such windows can't be moved or pinned.
 - App rules apply to windows opened after Hyprdows started, once per window.
 - The setup check cannot see other programs' keyboard hooks, only registered hotkeys and known apps.
-- The engine uses about 150 MB of memory in Hyprland style, where it keeps window pictures ready; the settings app about 170 MB while open.
+- The engine uses about 150 MB of memory when the overview or Alt+Tab is on, because it keeps window pictures ready; the settings app about 170 MB while open.
 
 ## FAQ
 
@@ -285,6 +315,12 @@ Hyprdows brings Hyprland's workspace feel to Windows 11: numbered workspaces, an
 
 ### Is it a tiling window manager?
 No. It switches workspaces and moves windows between them, but does not arrange windows on the screen. For tiling, look at komorebi or GlazeWM; both manage workspaces themselves, so give Win+number to only one of them.
+
+### Can I replace Alt+Tab in Windows 11?
+Yes. Turn on "Alt+Tab opens the carousel" and pick one of 13 looks. It shows the windows of all virtual desktops, and a quick tap still jumps to the last window. Turn it off and Windows' own Alt+Tab is back.
+
+### Is there something like Flip 3D or Cover Flow for Windows 11?
+Time Tunnel is close to Flip 3D from Windows Vista and 7, and Covers to Cover Flow. Both are among the 13 carousels.
 
 ### Can it replace Task View on Win+Tab?
 Yes, in Hyprland style. The overview shows all desktops with all their windows at once, live, with search and drag and drop. In Windows style Task View stays.

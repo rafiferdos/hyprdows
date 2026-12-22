@@ -117,7 +117,8 @@ pub fn load_bindings(c: &Config) {
 fn mask_start() {
     if !MASKED.swap(true, Ordering::SeqCst) { mask(); }
 }
-fn mask() {
+/// Press a key that means nothing.
+pub fn mask() {
     let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
     unsafe { SendInput(&[k(KEYBD_EVENT_FLAGS(0)), k(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32); }
 }

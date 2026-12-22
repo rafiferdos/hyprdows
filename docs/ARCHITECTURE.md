@@ -68,6 +68,20 @@ Checks:
 - Live pictures pause while the ring turns.
 - `--bench-overview N [animation|ring] [layout]` measures it on screen.
 
+## Alt+Tab and the carousels
+
+- `input.rs` swallows Alt+Tab and sends `AltTab(steps, session)`. The session number tells two quick Alt+Tabs (there and back) from Tab twice under one Alt. `alt_held()` ends it: the hook sees Alt go up, and if it missed that, the keyboard state decides.
+- `Worker::switcher` lists the windows and waits 80 ms at most. If Alt is up by then it goes to the window directly, otherwise the overview's loop opens with `Scene::enter`: the camera is already inside the workspace.
+- Last used first: `worker::RECENT`, filled by `EVENT_SYSTEM_FOREGROUND`. The stacking order alone would put a window that is always on top second every time.
+- `activate` presses a meaningless key first: Windows only lets the program with the last input bring a window to the front.
+- `carousel.rs` is pure geometry: `spot(style, window, count, turn, …)` gives a pose. Tests make sure that no two styles look or move alike, that the front window is never covered, and that nothing jumps where it can be seen. The scenery is `scenery()` in `overview.hlsl`; it moves with `turn` only, so nothing is drawn while a carousel stands still.
+- Only the window in front is live there, and `Fresh` takes a new picture of each window when it is left.
+- `--bench-alttab [id]` measures all or one with 16 windows. `python tools/make_clips.py --carousels <folder>` draws them.
+
+## Setup file
+
+`installer/hyprdows.iss` (Inno Setup 6), built by `installer/build.ps1`. Per user, into the folder of earlier versions. It empties that folder first, but only if Hyprdows is in it. Uninstalling runs `--restore-taskbar`.
+
 ## Hyprland style
 
 The workspaces are still Windows' virtual desktops: hiding windows by hand on one desktop can lose them after a crash, and Windows keeps track of these. `taskbar.rs` sets "show windows of all desktops" for the taskbar and Alt+Tab. Explorer ignores a plain registry change, so it goes through the component behind Windows' Settings (`SettingsHandlers_nt.dll`, `GetSetting`), which is undocumented: it runs in a process of its own (`--taskbar`), checks the result, and falls back to the registry, which counts from the next sign-in.

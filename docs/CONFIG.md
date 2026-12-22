@@ -11,6 +11,13 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | `overview.duration_ms` | `420` | Time to open (40–3000); closing is a little faster |
 | `overview.curve` | `"hyprland"` | One of the curves below, except `custom` |
 | `overview.live` | `true` | Windows keep moving in the overview; `false` = one picture of each |
+| `carousel.style` | `"ring"` | `ring`, `covers`, `tunnel`, `fan`, `deck`, `helix`, `globe`, `vortex`, `constellation`, `ferris`, `panorama`, `gallery`, `domino`. For Alt+Tab and Win+Tab twice |
+| `carousel.alt_tab` | `false` | Alt+Tab opens the carousel instead of Windows' own switcher |
+| `carousel.all_workspaces` | `true` | Alt+Tab shows the windows of every workspace; `false` = only the current one |
+| `carousel.speed` | `1` | 0.5–2 |
+| `carousel.depth` | `1` | How far it reaches into the distance, 0.3–1.6 |
+| `carousel.reflections` | `true` | Mirror images on the floor, for the carousels that have one |
+| `carousel.own_sound` | `true` | Every carousel has its own sound; `false` = `sound.pack`. Silent if `sound.pack` is `off` |
 | `desktops` | `9` | Highest N bound to Win+N (1–9) |
 | `back_and_forth` | `true` | Win+N on the current desktop jumps to the previous one |
 | `smart_focus` | `true` | Focus a window on the new desktop after switching |

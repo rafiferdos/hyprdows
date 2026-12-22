@@ -264,9 +264,9 @@ fn selftest() -> i32 {
         // Alt+Tab
         let (tx, rx) = mpsc::channel(); worker::init_tx(tx); w.listen(rx); w.cfg.carousel.alt_tab = true; w.apply_settings();
         let use_ = |v: &[HWND]| { for &h in v { worker::bring(h.0 as isize); let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } } };
-        use_(&[wins[0], wins[4]]); pump(150); let t = std::time::Instant::now(); w.handle(Cmd::AltTab(1, 1)); let ms = t.elapsed().as_millis(); pump(100); let first = GetForegroundWindow();
+        use_(&[wins[8], wins[4]]); pump(150); let t = std::time::Instant::now(); w.handle(Cmd::AltTab(1, 1)); let ms = t.elapsed().as_millis(); pump(100); let first = GetForegroundWindow();
         w.handle(Cmd::AltTab(1, 2)); pump(100);
-        check("a quick Alt+Tab goes to the last window, and back", first == wins[0] && GetForegroundWindow() == wins[4], format!("there after {ms} ms"));
+        check("a quick Alt+Tab goes to the last window at once, and back", first == wins[8] && GetForegroundWindow() == wins[4] && ms < 70, format!("there after {ms} ms"));
         let there = w.vd.window_desktop(wins[1]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap();
         worker::came_to_front(wins[1]); worker::came_to_front(wins[4]); w.handle(Cmd::AltTab(1, 3)); pump(150);
         check("a quick Alt+Tab goes to another workspace", GetForegroundWindow() == wins[1] && w.vd.current().unwrap() == there && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150);

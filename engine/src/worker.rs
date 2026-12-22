@@ -203,6 +203,8 @@ pub fn activate(h: HWND) {
     unsafe {
         let fg = GetForegroundWindow(); let ft = GetWindowThreadProcessId(fg, None); let me = GetCurrentThreadId();
         let attach = ft != 0 && ft != me;
+        // only the program that had the last input may bring a window to the front
+        if attach { crate::input::mask(); }
         if attach { let _ = windows::Win32::System::Threading::AttachThreadInput(me, ft, true); }
         let _ = SetForegroundWindow(h);
         if attach { let _ = windows::Win32::System::Threading::AttachThreadInput(me, ft, false); }
@@ -216,7 +218,16 @@ pub fn bring(h: isize) {
         if !IsWindow(Some(h)).as_bool() { return; }
         if IsIconic(h).as_bool() { let _ = ShowWindowAsync(h, SW_RESTORE); }
         let top = windows::Win32::UI::WindowsAndMessaging::GetLastActivePopup(h); let top = if !top.0.is_null() && IsWindowVisible(top).as_bool() { top } else { h };
-        activate(top); came_to_front(top);
+        activate(top);
+        // Windows may refuse, for one because the window in front runs as administrator and does not share its input with us
+        for way in 1..=2 {
+            let t = Instant::now(); while GetForegroundWindow() != top && t.elapsed() < Duration::from_millis(25) { std::thread::sleep(Duration::from_millis(1)); }
+            let front = GetForegroundWindow(); if front == top || GetAncestor(front, GA_ROOTOWNER) == GetAncestor(top, GA_ROOTOWNER) { break; }
+            // the program that had the last input may do it
+            crate::input::mask(); if way == 1 { let _ = SetForegroundWindow(top); } else { SwitchToThisWindow(top, true); }
+            crate::config::log(&format!("{} did not come to the front ({} is there), trying again ({way})", exe_name(top), exe_name(front)));
+        }
+        came_to_front(top);
     }
 }
 
@@ -490,7 +501,7 @@ impl Worker {
             if let Err(e) = self.show(Some(crate::overview::Switch { wins, base, steps: steps as isize })) { crate::config::log(&format!("carousel failed ({e}), going to the window directly")); self.jump(hwnd, desk, cur)?; }
         } else {
             self.jump(hwnd, desk, cur)?;
-            crate::config::log(&format!("alt+tab: {} windows listed in {:.0} ms, there after {:.0} ms", wins.len(), listed.as_secs_f32() * 1000.0, t0.elapsed().as_secs_f32() * 1000.0));
+            crate::config::log(&format!("alt+tab: {} windows listed in {:.0} ms, at {} after {:.0} ms", wins.len(), listed.as_secs_f32() * 1000.0, exe_name(HWND(hwnd as *mut _)), t0.elapsed().as_secs_f32() * 1000.0));
         }
         crate::input::alt_done();
         for c in later { self.handle(c); }

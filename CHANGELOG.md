@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.5.0
+**Alt+Tab**
+- Alt+Tab can open the carousel: hold Alt and press Tab to go through your windows, let go to be there. Shift+Tab goes back, Esc stays. A quick tap goes straight to the last window.
+- Shows the windows of all workspaces, last used first, each with the number of its workspace. Or only the current one.
+- Off until you turn it on, in Setup, on the Home page or on the new Carousel page.
+- Windows' own Alt+Tab still appears in front of fullscreen games, while an app running as administrator is in front, and when Hyprdows is paused.
+
+**Thirteen carousels**
+- New besides the Ring: Covers, Time Tunnel, Card Fan, Deck, Helix, Globe, Vortex, Constellation, Ferris Wheel, Panorama, Gallery and Domino. Each has its own shape, movement, light, scenery and sound.
+- The one you choose is used for Alt+Tab and for Win+Tab twice. Speed, depth and reflections can be set.
+
+**Installing**
+- One file, `Hyprdows-Setup.exe`, instead of a zip with scripts. It updates older versions, keeps your settings and needs no administrator rights.
+- The download is 64 MB instead of 115: parts of the Windows App SDK that Hyprdows never used are gone.
+
+**Fixed**
+- Windows sometimes refused to bring the wanted window to the front, so the old one kept the keyboard. Hyprdows now makes sure it arrives.
+- Closing a window while it is shown in the overview no longer leaves its picture behind.
+
 ## 2.4.0
 **Windows style or Hyprland style**
 - A new choice in Setup and on the Home page. Windows style is what you had. Hyprland style makes the desktops feel like one place: the apps of every workspace stay on the taskbar and in Alt+Tab, the taskbar stands still during a switch, and Win+Tab opens the new overview.
