@@ -77,6 +77,8 @@ public sealed class Clip : UserControl
 
     public void Stop() { if (_running) { _running = false; CompositionTarget.Rendering -= Tick; } }
 
+    public void Rest() { if (!_running) return; Stop(); Draw(0); }
+
     // nothing is redrawn while it rests
     void Tick(object? s, object e)
     {

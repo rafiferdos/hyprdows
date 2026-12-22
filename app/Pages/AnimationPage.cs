@@ -59,8 +59,8 @@ public sealed class AnimationPage : Page
         Loaded += (_, _) => Changed();
     }
 
-    // the engine reads the config from disk: write a change made a moment ago first
-    static Button OnScreen() => Ui.Btn("Preview on screen", () => { AppState.FlushNow(); AppState.Engine.Send(new { cmd = "preview" }); }, "\uE768", true);
+    // the engine reads the config from disk: write a change made a moment ago first. The small preview pauses, both would share the GPU.
+    Button OnScreen() => Ui.Btn("Preview on screen", () => { _stage.Rest(); AppState.FlushNow(); AppState.Engine.Send(new { cmd = "preview" }); }, "\uE768", true);
 
     static GridView Tiles(IEnumerable<FrameworkElement> items)
     {

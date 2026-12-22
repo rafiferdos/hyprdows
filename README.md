@@ -29,6 +29,14 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 - **Everything configurable in a native app** that shows what a setting does: small animated pictures, shortcuts drawn as keys and a live animation preview.
 - **A first-run setup check** that tells you which shortcuts already mean something on your PC and lets you decide.
 
+## Transitions
+
+<p align="center">
+  <img src="docs/img/transitions.gif" alt="Twelve transitions side by side: curtain, card deck, circle reveal, whip, cube, liquid, water ripple, ribbed glass, parallax, zoom, slide and fade, fade" width="860">
+</p>
+
+<p align="center"><sub>Drawn by the engine's own shaders. Not shown: Slide and Slide up.</sub></p>
+
 ## Features
 
 | | |
@@ -113,7 +121,7 @@ The samples are exported straight from the engine (`hyprdows-engine.exe --export
 
 Requires **Windows 11 24H2 or newer** (the virtual desktop interface layout it uses).
 
-**From a release:** download `Hyprdows-x.y.z-win-x64.zip` from [Releases](https://github.com/rafiferdos/hyprdows/releases/latest), extract it and **double-click `Install.cmd`**. It is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows.
+**From a release:** download `Hyprdows-x.y.z-win-x64.zip` from [Releases](https://github.com/rafiferdos/hyprdows/releases/latest), extract it and **double-click `Install.cmd`**. It is self-contained (about 285 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows.
 
 **From source** (Rust + .NET 10 SDK):
 
