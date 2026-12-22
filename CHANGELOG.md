@@ -1,6 +1,7 @@
 # Changelog
 
-## 2.2.0 (unreleased)
+## 2.2.0
+- New icon: two staggered desktops joined by a sliding bar, used for the window, taskbar, Start, Apps list and both programs. The tray number is restyled to match.
 - Every page uses the window's width: up to three columns when wide, one when narrow, with the sidebar collapsing to icons or a menu button.
 - Settings are easier to read: small animated pictures show what each behavior, sound and rule setting does, and shortcuts are drawn as keys.
 - The animation preview sits at the top, follows the chosen mode and direction, and plays once instead of looping.

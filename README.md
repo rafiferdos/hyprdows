@@ -1,3 +1,4 @@
+<p align="center"><img src="docs/img/icon.png" alt="Hyprdows icon" width="96"></p>
 <h1 align="center">Hyprdows</h1>
 <p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with a GPU slide-through animation, satisfying switch sounds, and a native WinUI 3 settings app.</p>
 

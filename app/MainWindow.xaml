@@ -3,7 +3,9 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.2" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" PaneToggleRequested="OnPaneToggle"/>
+    <TitleBar x:Name="AppTitleBar" Title="Hyprdows" Subtitle="2.2" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" PaneToggleRequested="OnPaneToggle">
+      <TitleBar.IconSource><ImageIconSource ImageSource="ms-appx:///Assets/icon.png"/></TitleBar.IconSource>
+    </TitleBar>
     <!-- wide: sidebar; medium: icon rail; narrow: hidden behind the title bar's menu button -->
     <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Auto" CompactModeThresholdWidth="640" ExpandedModeThresholdWidth="920"
                     IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"

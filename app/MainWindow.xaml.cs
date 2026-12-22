@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
             presenter.PreferredMinimumHeight = (int)(560 * scale);
         }
         Title = "Hyprdows";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Hyprdows.ico"));  // window and taskbar
         Closed += (_, _) => AppState.FlushNow();
         ApplyTheme();
         Host.ContentTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 28 } };

@@ -49,18 +49,25 @@ const WM_TRAYNUM: u32 = WM_APP + 2;
 fn make_icon(n: usize) -> HICON {
     unsafe {
         let sdc = GetDC(None); let mdc = CreateCompatibleDC(Some(sdc));
-        let bmp = CreateCompatibleBitmap(sdc, 32, 32); let mask = CreateBitmap(32, 32, 1, 1, None);
+        // a DIB section, so alpha can be set by hand: GDI leaves it unreliable and Windows then draws holes
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 32, biHeight: -32, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        let bmp = CreateDIBSection(Some(sdc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap_or_default(); let mask = CreateBitmap(32, 32, 1, 1, None);
         let old = SelectObject(mdc, bmp.into());
-        let br = CreateSolidBrush(COLORREF(0x00B06020));
+        let br = CreateSolidBrush(COLORREF(0x0096A310)); let coral = CreateSolidBrush(COLORREF(0x00457AFF)); // BGR
         let mut rc = RECT { left: 0, top: 0, right: 32, bottom: 32 }; FillRect(mdc, &rc, br);
-        let font = CreateFontW(-28, 0, 0, 0, 700, 0, 0, 0, FONT_CHARSET(1), FONT_OUTPUT_PRECISION(0), FONT_CLIP_PRECISION(0), FONT_QUALITY(4), 0, w!("Segoe UI"));
+        let bar = RECT { left: 4, top: 26, right: 28, bottom: 30 }; FillRect(mdc, &bar, coral);
+        rc.bottom = 27;
+        let font = CreateFontW(-27, 0, 0, 0, 700, 0, 0, 0, FONT_CHARSET(1), FONT_OUTPUT_PRECISION(0), FONT_CLIP_PRECISION(0), FONT_QUALITY(4), 0, w!("Segoe UI"));
         let of = SelectObject(mdc, font.into()); SetBkMode(mdc, TRANSPARENT); SetTextColor(mdc, COLORREF(0xFFFFFF));
         let mut t: Vec<u16> = n.to_string().encode_utf16().collect();
         DrawTextW(mdc, &mut t, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mdc, of); SelectObject(mdc, old);
+        let _ = GdiFlush();
+        if !bits.is_null() { for p in std::slice::from_raw_parts_mut(bits as *mut u32, 32 * 32) { *p |= 0xFF00_0000; } }
         let ii = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: bmp };
         let icon = CreateIconIndirect(&ii).unwrap_or_default();
-        let _ = DeleteObject(bmp.into()); let _ = DeleteObject(mask.into()); let _ = DeleteObject(font.into()); let _ = DeleteObject(br.into());
+        let _ = DeleteObject(bmp.into()); let _ = DeleteObject(mask.into()); let _ = DeleteObject(font.into()); let _ = DeleteObject(br.into()); let _ = DeleteObject(coral.into());
         let _ = DeleteDC(mdc); ReleaseDC(None, sdc);
         icon
     }
