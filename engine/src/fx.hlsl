@@ -125,12 +125,14 @@ float hash(float2 v) { return frac(sin(dot(v, float2(12.9898, 78.233))) * 43758.
 float4 whip(float4 pos : SV_Position) : SV_Target {
     float2 uv = pos.xy / res; float x = axis(uv) + p, len = min(vel * 2.2, 0.4) * saturate(raw * 20);
     if (len < 0.002 || raw >= 1) return float4(strip(x, uv), 1);
-    int n = quality > 1 ? 22 : 10; float j = hash(uv); float3 c = 0;
+    int n = quality > 1 ? 11 : 6; float j = hash(uv); float3 c = 0;
     [loop] for (int i = 0; i < n; i++) c += strip(x + ((i + j) / n - 0.5) * len, uv);
     return float4(c / n, 1);
 }
 
-float3 cubeAt(float2 uv, float push) {
+// near: how close the pixel is to an edge of a side, in side lengths
+float3 cubeAt(float2 uv, float push, out float near) {
+    near = 1;
     const float focus = 2.4; float h = vert > 0 ? ratio() : 1 / ratio();
     float2 v = vert > 0 ? uv.yx : uv; if (dir < 0) v.x = 1 - v.x;
     float3 d = float3(2 * v.x - 1, (2 * v.y - 1) * h, focus); float oz = -(1 + focus) - push;
@@ -140,7 +142,8 @@ float3 cubeAt(float2 uv, float push) {
         float nd = sn * d.x - cs * d.z; if (nd >= -1e-4) continue;             // facing away
         float t = (1 + cs * oz) / nd; if (t <= 0) continue;
         float u = t * d.x * cs + (oz + t * d.z) * sn, y = t * d.y;
-        if (abs(u) > 1.0001 || abs(y) > h * 1.0001) continue;
+        float over = max(abs(u), abs(y) / h) - 1; near = min(near, abs(over));
+        if (over > 0.0001) continue;
         float a = saturate(u * 0.5 + 0.5), b = saturate(y / h * 0.5 + 0.5); if (dir < 0) a = 1 - a;
         float3 c; if (!tile(i, vert > 0 ? float2(b, a) : float2(a, b), c)) c = stage(uv) * 1.6;
         return c * lerp(0.28, 1, saturate(cs));
@@ -150,11 +153,12 @@ float3 cubeAt(float2 uv, float push) {
 float4 cube(float4 pos : SV_Position) : SV_Target {
     float2 uv = pos.xy / res; float w = swell();
     if (w <= 0) return float4(strip(axis(uv) + p, uv), 1);
-    if (quality < 2) return float4(cubeAt(uv, 0.7 * w), 1);
-    // 4 samples per pixel: the turning edges are slanted
+    float near, _; float3 c = cubeAt(uv, 0.7 * w, near);
+    if (quality < 2 || near > 0.006) return float4(c, 1);
+    // the turning edges are slanted: 4 samples per pixel there
     float2 o = 0.25 / res;
-    return float4((cubeAt(uv + o * float2(-0.5, -1.5), 0.7 * w) + cubeAt(uv + o * float2(1.5, -0.5), 0.7 * w)
-        + cubeAt(uv + o * float2(0.5, 1.5), 0.7 * w) + cubeAt(uv + o * float2(-1.5, 0.5), 0.7 * w)) * 0.25, 1);
+    return float4((cubeAt(uv + o * float2(-0.5, -1.5), 0.7 * w, _) + cubeAt(uv + o * float2(1.5, -0.5), 0.7 * w, _)
+        + cubeAt(uv + o * float2(0.5, 1.5), 0.7 * w, _) + cubeAt(uv + o * float2(-1.5, 0.5), 0.7 * w, _)) * 0.25, 1);
 }
 
 // distance (in screen heights) to the front of the wave: > 0 where the liquid already is
@@ -175,9 +179,13 @@ float wave(float2 q, float len) {
 float4 liquid(float4 pos : SV_Position) : SV_Target {
     float2 uv = pos.xy / res; if (p <= 0) return float4(a_(uv), 1); if (p >= 1) return float4(b_(uv), 1);
     float len = vert > 0 ? 1 / ratio() : ratio(); float2 q = float2(axis(uv) * len, vert > 0 ? uv.x : uv.y);
+    // far from the front there is only one desktop to show
+    float from = lerp(-0.42, len + 0.42, saturate(p)) - q.x;
+    if (from > 0.30) return float4(b_(uv), 1); if (from < -0.62) return float4(a_(uv), 1);
     float d = wave(q, len), e = 0.003;
+    if (d < -0.25) return float4(a_(uv), 1);
     float2 g = float2(wave(q + float2(e, 0), len) - d, wave(q + float2(0, e), len) - d) / e;     // points into the liquid
-    if (d < 0) return float4(a_(uv) * (1 - 0.4 * exp(d * 22)), 1);
+    if (d < 0) return float4(a_(uv) * (1 - 0.4 * exp(d * 22) * saturate(d * 10 + 2.5)), 1);
     float h = saturate(d / 0.10), tilt = (1 - h) * (1 - h);
     float2 bend = g * tilt * 0.07; bend.x *= dir; if (vert > 0) bend = bend.yx;
     float3 c = b_(mirror(uv + bend / float2(ratio(), 1)));
