@@ -1,6 +1,6 @@
 //! The worker thread owns every COM/D3D object. Hotkeys, tray and IPC only send it commands.
 use crate::anim::{AnimEvent, Animator};
-use crate::audio::Audio;
+use crate::audio::{note, Audio, Part};
 use crate::config::*;
 use crate::vd::Vd;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
@@ -210,12 +210,12 @@ impl Worker {
         let now = Instant::now(); let s = self.cfg.sound.clone();
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred).into_iter().partition(|d| d.0 <= now);
         self.deferred = rest;
-        for (_, pack, land) in due { self.play(&pack, land, s.volume, s.pitch, 0.2); }
+        for (_, pack, _) in due { let st = if pack == "notes" { note(2) } else { 0.0 }; self.play(&pack, Part::Land, s.volume, s.pitch + st, 0.6, 0.6); }
     }
 
-    fn play(&mut self, pack: &str, land: bool, vol: f32, pitch: f32, pan: f32) {
+    fn play(&mut self, pack: &str, part: Part, vol: f32, pitch: f32, from: f32, to: f32) {
         let Some(a) = self.audio.as_mut() else { self.audio_err = "audio engine unavailable".into(); return };
-        match a.play(pack, land, vol, pitch, pan) {
+        match a.play(pack, part, vol, pitch, from, to) {
             Ok(()) => self.audio_err.clear(),
             Err(e) => { self.audio_err = e.clone(); crate::config::log(&format!("sound play failed ({pack}): {e}")); }
         }
@@ -269,8 +269,9 @@ impl Worker {
             }
             Cmd::PlaySound(p) => {
                 let s = self.cfg.sound.clone();
-                self.play(&p, false, s.volume, s.pitch, -0.2);
-                self.deferred.push((Instant::now() + Duration::from_millis(140), p.clone(), true));
+                let gap = if Audio::travels(&p) { self.play(&p, Part::Go(500.0), s.volume, s.pitch, -0.9, 0.9); 420 }
+                    else { let st = if p == "notes" { note(1) } else { 0.0 }; self.play(&p, Part::Tick, s.volume, s.pitch + st, -0.6, -0.6); 160 };
+                self.deferred.push((Instant::now() + Duration::from_millis(gap), p.clone(), true));
                 crate::config::log(&format!("sound preview '{p}' vol={:.2} err='{}'", s.volume, self.audio_err));
             }
             Cmd::Preview => { let cur = self.vd.current()?; let n = self.vd.count()?; let t = if cur + 1 < n { cur + 1 } else { cur.saturating_sub(1) }; if t != cur { self.go_inner(t, false)?; std::thread::sleep(Duration::from_millis(300)); self.go_inner(cur, false)?; } }
@@ -300,13 +301,23 @@ impl Worker {
         Ok(())
     }
 
-    fn snd(audio: &mut Option<Audio>, s: &SoundCfg, land: bool, dir: i32, step: u32, total: u32) {
-        if s.pack == "off" || (!land && !s.ticks) { return; }
+    /// The sound of one moment of a switch. It comes from where the slide is: from the side it starts on to the side it ends on.
+    fn snd(audio: &mut Option<Audio>, s: &SoundCfg, ev: &AnimEvent, from: usize, to: usize) {
         let Some(a) = audio.as_mut() else { return };
-        let d = dir as f32;
-        let (pitch, pan, vol) = if land { (s.pitch + d * 0.5, d * 0.4, s.volume) }
-            else { (s.pitch + d * (1.0 + 0.7 * (step as f32 - 1.0)), d * (-0.4 + 0.8 * step as f32 / total.max(1) as f32), s.volume * 0.75) };
-        if let Err(e) = a.play(&s.pack, land, vol, pitch, if s.pan { pan } else { 0.0 }) { crate::config::log(&format!("sound play failed: {e}")); }
+        if s.pack == "off" { return; }
+        let own = s.pack == "notes"; // every desktop has its own note there
+        let (part, vol, pitch, x0, x1) = match *ev {
+            AnimEvent::Start { ms, dir } => (Part::Go(ms), s.volume, 0.0, -0.9 * dir as f32, 0.9 * dir as f32),
+            AnimEvent::Tick { step, total, dir } => {
+                if !s.ticks { return; }
+                let (d, p) = (dir as f32, step as f32 / total.max(1) as f32); let x = d * (1.4 * p - 0.7);
+                let passed = (from as f32 + (to as f32 - from as f32) * p).round() as usize;
+                (Part::Tick, s.volume, if own { note(passed) } else { d * (1.0 + 0.7 * (step as f32 - 1.0)) }, x, x)
+            }
+            AnimEvent::Land { dir } => { let d = dir as f32; (Part::Land, s.volume, if own { note(to) } else { d * 0.5 }, d * 0.6, d * 0.6) }
+        };
+        let (x0, x1) = if s.pan { (x0, x1) } else { (0.0, 0.0) };
+        if let Err(e) = a.play(&s.pack, part, vol, s.pitch + pitch, x0, x1) { crate::config::log(&format!("sound play failed: {e}")); }
     }
 
     fn switch_to(&mut self, from: usize, to: usize) -> Result<(), String> {
@@ -327,7 +338,7 @@ impl Worker {
             let (hide, show) = switch_watch(vd, ids[from], ids[to], &self.stuck);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
                 &mut || vd.switch_instant(to).is_ok(), &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
-                &mut |e| match e { AnimEvent::Start { .. } => {}, AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) });
+                &mut |e| Self::snd(&mut audio, &sound, &e, from, to));
             self.anim = Some(anim); self.audio = audio;
             match r {
                 Ok(st) => {
@@ -346,7 +357,9 @@ impl Worker {
         if let Some(a) = self.anim.as_mut() { a.release(); }
         // no wait after a native switch: it would block the next key press for the whole animation
         if mode == "off" { self.vd.switch_instant(to)?; } else { self.vd.switch_native(to)?; }
-        Self::snd(&mut self.audio, &sound, true, dir, 0, 1);
+        if mode != "off" { Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 350.0, dir }, from, to); }
+        else if sound.pack == "swoosh" { Self::snd(&mut self.audio, &sound, &AnimEvent::Start { ms: 180.0, dir }, from, to); } // it has no landing
+        Self::snd(&mut self.audio, &sound, &AnimEvent::Land { dir }, from, to);
         Ok(())
     }
 

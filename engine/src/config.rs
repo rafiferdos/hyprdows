@@ -27,7 +27,7 @@ impl Default for AnimCfg {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct SoundCfg {
-    /// "detent" | "glass" | "air" | "pebble" | "off"
+    /// one of audio::PACKS, or "off"
     pub pack: String,
     pub volume: f32,
     /// semitones
