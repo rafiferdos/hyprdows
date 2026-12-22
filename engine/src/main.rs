@@ -333,7 +333,7 @@ fn main() {
     }
     if let Some(i) = std::env::args().position(|a| a == "--render-clips") {
         let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
-        std::process::exit(match fx::clips(a(1).as_ref(), a(2).as_ref(), n(3, 320), n(4, 180), n(5, 30)) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+        std::process::exit(match fx::clips(a(1).as_ref(), a(2).as_ref(), n(3, 320), n(4, 180), n(5, 30), &a(6)) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
     }
     if let Some(i) = std::env::args().position(|a| a == "--watch") {
         let secs = std::env::args().nth(i + 1).and_then(|v| v.parse().ok()).unwrap_or(10);

@@ -53,7 +53,7 @@ Checks:
 | `--selftest` | Switching, retargeting, rules, scratchpad, popup, and the frame gap as seen on screen |
 | `--bench-overview N` | Opens and closes the overview N times, measured the same way |
 | `--render-overview` | The overview over made-up windows, off-screen (`tools/make_clips.py --overview`) |
-| `--render-clips` | Film strips for the app's pictures (`tools/make_clips.py`) |
+| `--render-clips` | (`tools/make_clips.py`, and `--readme` for the README animations) Film strips for the app's pictures (`tools/make_clips.py`) |
 
 ## Overview
 

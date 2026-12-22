@@ -289,17 +289,18 @@ pub fn selftest(kind: D3D_DRIVER_TYPE, label: &str, w: u32, h: u32) -> Res<i32> 
 /// `--render-clips <in> <out>`: draws every style over the pictures 1.bgra, 2.bgra, 3.bgra (raw pixels; the glide
 /// styles take s0 = the wallpaper alone, s1, s2, s3, and windows.json says where the windows are) into one raw film
 /// strip per style, at a constant speed: the app plays them along the chosen curve. tools/make_clips.py makes the pictures and turns the strips into the app's thumbnails.
-pub fn clips(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frames: u32) -> Res<()> {
+/// `only`: one style, or empty for all.
+pub fn clips(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frames: u32, only: &str) -> Res<()> {
     let mut b = Bench::new(D3D_DRIVER_TYPE_HARDWARE, w, h)?;
     let windows: Vec<Vec<[f32; 4]>> = std::fs::read_to_string(dir.join("windows.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("windows.json is missing")?;
     let load = |names: &[&str]| names.iter().map(|i| { let f = std::fs::read(dir.join(format!("{i}.bgra"))).map_err(|e| e.to_string())?; if f.len() != (w * h * 4) as usize { return Err("wrong picture size".into()); } b.picture(&f.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>()) }).collect::<Res<Vec<Tex>>>();
     let (each, shared) = (load(&["1", "2", "3"])?, load(&["s0", "s1", "s2", "s3"])?); let wall = &shared[0];
-    for s in crate::curves::styles() {
+    for s in crate::curves::styles().iter().filter(|s| only.is_empty() || s.id == only) {
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
         let n = if s.pass { 3 } else { 2 }; let mut film = Vec::new(); let tex = if s.id.starts_with("glide") { &shared[1..] } else { &each[..] };
         for f in 0..frames {
             // some frames beyond both ends, for the curves that go there (same numbers in app/Controls/Clip.cs)
-            let (k, f) = ((n - 1) as f32, f as f32); let (first, last) = if s.past { (5.0, 51.0) } else { (0.0, (frames - 1) as f32) };
+            let (k, f) = ((n - 1) as f32, f as f32); let (first, last) = if s.past { let k = (frames - 1) as f32 / 63.0; (5.0 * k, 51.0 * k) } else { (0.0, (frames - 1) as f32) };
             let at = (f - first) / (last - first);
             let pos = if at < 0.0 { at } else if at > 1.0 { k + at - 1.0 } else { at * k }; let raw = (pos / k).clamp(0.0, 1.0);
             let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir: 1, vel: 0.1 * (raw * 3.1416).sin(), quality: 2, ptr: [0.62, 0.42], ink: ink(true), wall: Some(wall), windows: &windows, still: if s.id.starts_with("glide") { Some([0, h as i32 * 167 / 180, w as i32, h as i32]) } else { None }, cfg: &cfg };

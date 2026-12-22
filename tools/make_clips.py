@@ -1,7 +1,7 @@
 """Draws the pictures of the Animation page with the engine's real shaders, into app/Assets/clips/:
 <style>.jpg (film strip), <style>.still.jpg (one frame of it) and 1.jpg, 2.jpg, 3.jpg (the plain desktops).
 
-    python tools/make_clips.py [--sheet out.png]
+    python tools/make_clips.py [--sheet out.png | --readme]
 
 A film strip is FRAMES pictures of W x H in COLS columns, at a constant speed (see Clip in app/Controls/Clip.cs). Needs Pillow and a release build of the engine.
 """
@@ -99,15 +99,101 @@ def overview(t, w, h, wall):
     raw(os.path.join(t, "1.bgra"), first)
     json.dump(dict(names=["", "Web", "Talk", "", ""], windows=wins, icon_size=64), open(os.path.join(t, "overview.json"), "w"))
 
-def hills(w, h):
+SKIES = [  # top, bottom, sun, four hills
+    ((70, 60, 140), (255, 170, 120), (255, 226, 180), [(120, 74, 140), (82, 56, 120), (48, 38, 92), (26, 24, 62)]),
+    ((18, 60, 98), (118, 214, 196), (226, 255, 240), [(44, 130, 140), (28, 98, 118), (18, 66, 90), (10, 38, 60)]),
+    ((96, 34, 92), (255, 142, 122), (255, 214, 160), [(190, 72, 104), (142, 48, 96), (92, 32, 78), (48, 20, 54)]),
+]
+
+def hills(w, h, sky=0):
     """A calm landscape as wallpaper."""
-    im = Image.linear_gradient("L").resize((w, h)); im = Image.composite(Image.new("RGB", (w, h), (255, 170, 120)), Image.new("RGB", (w, h), (70, 60, 140)), im); d = ImageDraw.Draw(im); import math
-    d.ellipse([w * .62, h * .28, w * .74, h * .28 + w * .12], fill=(255, 226, 180))
-    for j, c in enumerate([(120, 74, 140), (82, 56, 120), (48, 38, 92), (26, 24, 62)]):
+    top, low, sun, hill = SKIES[sky]
+    im = Image.linear_gradient("L").resize((w, h)); im = Image.composite(Image.new("RGB", (w, h), low), Image.new("RGB", (w, h), top), im); d = ImageDraw.Draw(im); import math
+    d.ellipse([w * .62, h * .28, w * .74, h * .28 + w * .12], fill=sun)
+    for j, c in enumerate(hill):
         d.polygon([(0, h)] + [(x, h * (.55 + j * .1) + math.sin(x / w * (5 + j * 2) + j * 1.7) * h * .06) for x in range(0, w + 8, 8)] + [(w, h)], fill=c)
     return im
 
+def full(desk, w, h, sky, windows=True):
+    """A whole screen: wallpaper, the windows of a workspace from SET, taskbar. Returns it and where the windows are."""
+    im = hills(w, h, sky).convert("RGBA"); at = []; r = max(3, h // 90)
+    for dk, app, x, y, ww, hh in reversed(SET if windows else []):
+        if dk != desk or x is None: continue
+        x, y, ww, hh = round(x * w), round(y * h), round(ww * w), round(hh * h); at.insert(0, [x, y, x + ww, y + hh])
+        s = Image.new("L", im.size); ImageDraw.Draw(s).rounded_rectangle([x, y + h // 90, x + ww, y + hh + h // 90], r, fill=150); im.paste((0, 0, 0, 255), (0, 0), s.filter(ImageFilter.GaussianBlur(h / 55)))
+        m = Image.new("L", (ww * 2, hh * 2)); ImageDraw.Draw(m).rounded_rectangle([0, 0, ww * 2 - 1, hh * 2 - 1], r * 2, fill=255); im.paste(program(app, ww, hh), (x, y), m.resize((ww, hh), Image.LANCZOS))
+    top = round(h * .955); bar = im.crop((0, top, w, h)).filter(ImageFilter.GaussianBlur(h / 30)); im.paste(Image.blend(bar.convert("RGB"), Image.new("RGB", bar.size, (20, 20, 34)), .62), (0, top)); d = ImageDraw.Draw(im)
+    s = (h - top) * .62; x = w / 2 - len(APPS) * s * .75
+    for n in APPS: d.rounded_rectangle([x, top + (h - top - s) / 2, x + s, top + (h - top + s) / 2], s * .25, fill=APPS[n][1]); d.text((x + s / 2, top + (h - top) / 2), n[0].upper(), font=ImageFont.truetype("segoeuib.ttf", max(6, int(s * .62))), anchor="mm", fill="white"); x += s * 1.5
+    return im.convert("RGB"), at
+
+def film(w, h, frames, only=""):
+    """The engine's transitions over full screens of made-up programs: {style: frames at a constant speed}."""
+    with tempfile.TemporaryDirectory() as t:
+        desks = [0, 2, 3]; places = []
+        for i, dk in enumerate(desks): raw(os.path.join(t, f"{i + 1}.bgra"), full(dk, w, h, i)[0]); im, at = full(dk, w, h, 0); raw(os.path.join(t, f"s{i + 1}.bgra"), im); places.append(at)
+        raw(os.path.join(t, "s0.bgra"), full(0, w, h, 0, False)[0]); json.dump(places, open(os.path.join(t, "windows.json"), "w"))
+        o = os.path.join(t, "out"); os.mkdir(o); subprocess.run([ENGINE, "--render-clips", t, o, str(w), str(h), str(frames), only], check=True); n = w * h * 4; r = {}
+        for f in os.listdir(o): px = open(os.path.join(o, f), "rb").read(); r[f[:-5]] = [Image.frombytes("RGBA", (w, h), px[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(frames)]
+        return r
+
+def presets(name): return {p["id"]: p for p in json.load(open(os.path.join(root, "engine", "presets", name), encoding="utf-8"))}
+
+def ease(c, t):
+    """The value of a curve preset, as in engine/src/curves.rs."""
+    if t <= 0 or t >= 1: return float(t >= 1)
+    if "points" in c and c["points"]: x = t * (len(c["points"]) - 1); i = int(x); p = c["points"]; return p[i] + (p[min(i + 1, len(p) - 1)] - p[i]) * (x - i)
+    x1, y1, x2, y2 = c["bezier"]; lo, hi = 0., 1.
+    b = lambda a, z, s: 3 * a * s * (1 - s) ** 2 + 3 * z * s * s * (1 - s) + s ** 3
+    for _ in range(40): m = (lo + hi) / 2; lo, hi = (m, hi) if b(x1, x2, m) < t else (lo, m)
+    return b(y1, y2, lo)
+
+def frame(st, fr, c, t):
+    """The picture of a film at time t of the transition (see app/Controls/Clip.cs)."""
+    k = 2 if st["pass"] else 1; e = t if st["id"] == "curtain" else ease(c, t); n = len(fr) - 1
+    first, last = (5 / 63 * n, 51 / 63 * n) if st["past"] else (0, n)
+    at = e if e < 0 else 1 + (e - 1) / k if e > 1 and k > 1 else e
+    return fr[max(0, min(n, round(first + at * (last - first))))]
+
+def gif(path, frames, colours, sample):
+    """frames: (picture, ms). One palette for all, so nothing flickers."""
+    w, h = frames[0][0].size; m = Image.new("RGB", (w, h * len(sample)))
+    for i, k in enumerate(sample): m.paste(frames[k][0], (0, i * h))
+    pal = m.quantize(colours, method=Image.MEDIANCUT, dither=0); out_ = [f.quantize(palette=pal, dither=0) for f, _ in frames]
+    out_[0].save(path, save_all=True, append_images=out_[1:], duration=[d for _, d in frames], loop=0, optimize=True); print(path, len(frames), "frames", os.path.getsize(path) // 1024, "KB")
+
+def keycaps(im, keys):
+    """The keys that are pressed, at the bottom."""
+    w, h = im.size; s = 4; f = ImageFont.truetype("segoeuib.ttf", 17 * s); d0 = ImageDraw.Draw(im); ws = [max(38 * s, d0.textlength(k, font=f) + 26 * s) for k in keys]; gap = 26 * s; tw = int(sum(ws) + gap * (len(keys) - 1) + 28 * s); th = 58 * s
+    p = Image.new("RGBA", (tw, th)); d = ImageDraw.Draw(p); d.rounded_rectangle([0, 0, tw - 1, th - 1], 18 * s, fill=(14, 13, 28, 205), outline=(255, 255, 255, 46), width=s); x = 14 * s
+    for i, (k, kw) in enumerate(zip(keys, ws)):
+        if i: d.text((x - gap / 2, th / 2), "+", font=f, anchor="mm", fill=(255, 255, 255, 170))
+        d.rounded_rectangle([x, 12 * s, x + kw, 47 * s], 8 * s, fill=(170, 172, 190, 255)); d.rounded_rectangle([x, 10 * s, x + kw, 43 * s], 8 * s, fill=(250, 250, 253, 255)); d.text((x + kw / 2, 26 * s), k, font=f, anchor="mm", fill=(24, 24, 38, 255)); x += kw + gap
+    p = p.resize((tw // s, th // s), Image.LANCZOS); im = im.copy(); im.paste(p, ((w - p.width) // 2, int(h * .955) - p.height - 14), p); return im
+
+def readme():
+    """docs/img/hero.gif (Win+4 and back) and transitions.gif (all styles at once)."""
+    styles, curves = presets("styles.json"), presets("curves.json"); img = os.path.join(root, "docs", "img"); S = (860, 484)
+    fr = [f.resize(S, Image.LANCZOS) for f in film(1280, 720, 253, "glide")["glide"]]; st, c = styles["glide"], curves["hyprland"]; seq = []
+    at = lambda t: frame(st, fr, c, t); n = 30
+    seq += [(at(0), 700), (keycaps(at(0), ["Win", "4"]), 420)] + [(keycaps(at(i / n), ["Win", "4"]), 20) for i in range(1, n + 1)] + [(keycaps(at(1), ["Win", "4"]), 350), (at(1), 800), (keycaps(at(1), ["Win", "2"]), 420)]
+    a, z, q = 5 / 63 * 252, 51 / 63 * 252, len(seq); seq += [(keycaps(fr[round(z - ease(c, i / n) * (z - a))], ["Win", "2"]), 20) for i in range(1, n + 1)] + [(keycaps(at(0), ["Win", "2"]), 350)]
+    gif(os.path.join(img, "hero.gif"), seq, 200, [0, 8, 20, 33, q + 6])
+    films = film(480, 270, 64); W, H, G, L = 234, 132, 8, 22; f = ImageFont.truetype("segoeuisb.ttf" if os.path.exists("C:/Windows/Fonts/segoeuisb.ttf") else "segoeuib.ttf", 13)
+    small = {k: [i.resize((W, H), Image.LANCZOS) for i in v] for k, v in films.items()}; order = ["glide", "glidevert", "curtain", "cards", "cube", "iris", "liquid", "ripple", "glass", "whip", "parallax", "zoom", "slide", "slidevert", "slidefade", "fade"]
+    def sheet(ms, back):
+        im = Image.new("RGB", (4 * W + 5 * G, 4 * (H + L) + 5 * G), (13, 12, 28)); d = ImageDraw.Draw(im)
+        for i, k in enumerate(order):
+            s = styles[k]; t = min(1, ms / (s["ms"] * (1.35 if s["pass"] else 1))); p = frame(s, small[k], curves[s["curve"]], t)
+            if back:  # the same way again, seen from the end
+                e = t if k == "curtain" else ease(curves[s["curve"]], t); n_ = len(small[k]) - 1; a, z = (5, 51) if s["past"] else (0, n_); p = small[k][max(0, min(n_, round(z - e * (z - a))))]
+            x, y = G + i % 4 * (W + G), G + i // 4 * (H + L + G); im.paste(p, (x, y)); d.text((x + W / 2, y + H + L / 2), s["name"], font=f, anchor="mm", fill=(226, 226, 242))
+        return im
+    end = 1120; steps = list(range(40, end + 1, 40)); seq = [(sheet(0, False), 700)] + [(sheet(m, False), 40) for m in steps] + [(sheet(end, False), 800)] + [(sheet(m, True), 40) for m in steps]
+    gif(os.path.join(img, "transitions.gif"), seq, 200, [0, 4, 8, 14, 29, 40])
+
 ENGINE = os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe")
+if "--readme" in sys.argv: readme(); sys.exit()
 if "--overview" in sys.argv:  # large pictures of the overview, for the README: --overview <folder> [frames]
     to = sys.argv[sys.argv.index("--overview") + 1]; os.makedirs(to, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:

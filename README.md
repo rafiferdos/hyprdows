@@ -54,10 +54,10 @@ Two layouts (**Orbit**, **Grid**), four ways to open (**Zoom**, **Cascade**, **F
 ## Win+1 to 9: straight to any desktop
 
 <p align="center">
-  <img src="docs/img/hero.gif" alt="Switching virtual desktops with Win+number on Windows 11: desktops 2, 3 and 4 slide past in one smooth motion, then Win+2 slides back" width="760">
+  <img src="docs/img/hero.gif" alt="Switching virtual desktops with Win+number on Windows 11: after Win+4 the windows of desktops 2, 3 and 4 glide past in one smooth motion over a still wallpaper and taskbar, then Win+2 glides back" width="860">
 </p>
 
-<p align="center"><sub>Real recording: <b>Win+4</b> from desktop 2 slides through desktop 3 in one continuous motion, then <b>Win+2</b> slides back.</sub></p>
+<p align="center"><sub><b>Win+4</b> from desktop 2 glides past desktop 3 in one continuous motion, then <b>Win+2</b> glides back. Shown here: the "Windows glide" transition, drawn by the engine over made-up windows.</sub></p>
 
 Windows 11 has virtual desktops but **no "go to desktop N" shortcut**, and its own animation steps through them one by one. If you know Hyprland, niri, i3 or sway, you expect Win+3 to take you to workspace 3, directly, with a motion that feels good. Now it does.
 
@@ -73,10 +73,10 @@ Your old taskbar settings come back when you switch style or uninstall.
 ## 16 transitions, 10 curves
 
 <p align="center">
-  <img src="docs/img/transitions.gif" alt="Animated virtual desktop transitions for Windows 11: curtain, card deck, circle reveal, whip, cube, liquid, water ripple, ribbed glass, parallax, zoom, slide and fade, fade" width="860">
+  <img src="docs/img/transitions.gif" alt="All 16 animated virtual desktop transitions for Windows 11 side by side: windows glide, windows glide up, curtain, card deck, cube, circle reveal, liquid, water ripple, ribbed glass, whip, parallax, zoom, slide, slide up, slide and fade, fade" width="860">
 </p>
 
-<p align="center"><sub>Drawn by the engine's own shaders. Not shown: Slide, Slide up, and the two <b>glides</b>, where only the windows move and the wallpaper stands still, as in Hyprland and niri.</sub></p>
+<p align="center"><sub>All 16, drawn by the engine's own shaders. In the two <b>glides</b> only the windows move and the wallpaper stands still, as in Hyprland and niri.</sub></p>
 
 From a plain fade to a cube, a curtain or a drop of water. Each has its own feel, and you can draw your own curve.
 
