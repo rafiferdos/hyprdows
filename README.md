@@ -37,7 +37,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 | 🎞️ **GPU slide-through** | Hyprland-style continuous slide, horizontal or vertical, any bezier curve, duration and "extra time per desktop passed". Or Windows' native animation, or none. |
 | 🔊 **Switch sounds** | Detent, Glass, Air and Pebble packs, with volume, pitch, tick and stereo-pan controls. Samples below. |
 | 🧭 **Setup check** | On first run: finds shortcuts already used by Windows or running apps (Windows Terminal, PowerToys, AutoHotkey…). Keep yours, keep theirs, or take a free alternative. |
-| 💬 **Desktop popup** | The desktop number and name appear for a moment after each switch, in every animation mode. |
+| 💬 **Desktop popup** | Optional, off by default: a large desktop number and name appear for a moment after each switch, in every animation mode. |
 | 🖱️ **Win + mouse wheel** | Hold Win and scroll to go to the previous or next desktop. |
 | 📌 **App rules** | "Slack always opens on desktop 4": new windows of a program are sent to its desktop. |
 | 🗂️ **Scratchpad** | Mark any window (**Win+Shift+X**), then bring it to you or minimize it from any desktop (**Win+Shift+`**). |

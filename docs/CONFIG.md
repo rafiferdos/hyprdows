@@ -12,7 +12,7 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | `create_on_demand` | `true` | Create missing desktops up to N |
 | `skip_anim_fullscreen` | `true` | Use Windows' own switch when a fullscreen app is in front |
 | `onboarded` | `false` | The setup check has been completed |
-| `popup` | `true` | Show the desktop number and name after a switch |
+| `popup` | `false` | Show the desktop number and name in the middle of the screen after a switch |
 | `wheel` | `true` | Win + mouse wheel switches desktops |
 | `rules` | `{}` | `{"slack.exe": 4}`: new windows of that program go to desktop 4 |
 | `autostart` | `true` | Start the engine at sign-in (HKCU `Run`) |

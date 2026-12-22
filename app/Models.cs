@@ -35,7 +35,7 @@ public class Config
     public bool SkipAnimFullscreen { get; set; } = true;
     public bool Autostart { get; set; } = true;
     public bool Onboarded { get; set; }
-    public bool Popup { get; set; } = true;
+    public bool Popup { get; set; }
     public bool Wheel { get; set; } = true;
     public Dictionary<string, int> Rules { get; set; } = new();
     public AnimCfg Animation { get; set; } = new();

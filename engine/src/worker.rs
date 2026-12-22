@@ -354,7 +354,6 @@ impl Worker {
     pub fn apply_settings(&mut self) {
         crate::input::ENGINE_ON.store(self.cfg.engine_enabled, Ordering::SeqCst);
         crate::input::WHEEL.store(self.cfg.wheel, Ordering::SeqCst);
-        crate::osd::ENABLED.store(self.cfg.popup, Ordering::SeqCst);
         let has = !self.cfg.rules.is_empty();
         // rules are about windows opened from now on, never about the ones already there
         if has && !HAS_RULES.load(Ordering::SeqCst) { self.seen.extend(all_windows().into_iter().map(|h| h.0 as isize)); }
@@ -475,7 +474,7 @@ impl Worker {
         emit(&s);
         let t = TRAY_HWND.load(Ordering::SeqCst);
         if t != 0 && idx != self.tray_idx {
-            if self.tray_idx != usize::MAX { let name = names.get(idx).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("Desktop {}", idx + 1)); crate::osd::show(&(idx + 1).to_string(), &name); }
+            if self.cfg.popup && self.tray_idx != usize::MAX { let name = names.get(idx).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("Desktop {}", idx + 1)); crate::osd::show(&(idx + 1).to_string(), &name); }
             self.tray_idx = idx; unsafe { let _ = PostMessageW(Some(HWND(t as *mut _)), WM_APP + 2, WPARAM(idx + 1), LPARAM(0)); } }
     }
 

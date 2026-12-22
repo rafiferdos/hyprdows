@@ -1,6 +1,6 @@
 //! Small popup with the desktop number and name (and scratchpad notices). Lives on the main thread; any thread may `show`.
 //! Excluded from capture so it never ends up in the animator's desktop snapshots.
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 use std::sync::Mutex;
 use windows::core::w;
 use windows::Win32::Foundation::*;
@@ -10,7 +10,6 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub static ENABLED: AtomicBool = AtomicBool::new(true);
 static HWND_OSD: AtomicIsize = AtomicIsize::new(0);
 static TEXT: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 static ALPHA: AtomicU8 = AtomicU8::new(0);
@@ -21,7 +20,6 @@ const FULL: u8 = 240;
 
 /// `big` is the headline (the desktop number), `small` the line under it.
 pub fn show(big: &str, small: &str) {
-    if !ENABLED.load(Ordering::Relaxed) { return; }
     let h = HWND_OSD.load(Ordering::SeqCst);
     if h == 0 { return; }
     *TEXT.lock().unwrap() = (big.to_string(), small.to_string());

@@ -103,7 +103,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             engine_enabled: true, desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
-            create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false, popup: true, wheel: true, rules: HashMap::new(),
+            create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false, popup: false, wheel: true, rules: HashMap::new(),
             animation: AnimCfg::default(), sound: SoundCfg::default(),
             shortcuts: default_shortcuts(9), launch: HashMap::new(),
         }

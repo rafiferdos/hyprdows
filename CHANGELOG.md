@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.2.1
+- The desktop popup is now off by default, so only Windows' own desktop name shows. Existing installs keep their saved setting: turn it off under Behavior.
+- Scratchpad notices show even when the popup is off.
 - The old desktop's windows can no longer show for a moment after the slide ends: the slide now stays up until Windows has finished the switch (#1, reported and first patched by nicolasdesenv).
 
 ## 2.2.0
