@@ -10,7 +10,7 @@ public sealed class DesktopsPage : Page
         Content = Ui.Page("Desktops", "How many desktops get hotkeys, what they're called, and what opens on an empty one.", b =>
         {
             var nb = new NumberBox { Value = c.Desktops, Minimum = 1, Maximum = 9, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 130 };
-            nb.ValueChanged += (_, e) => { if (double.IsNaN(e.NewValue)) return; c.Desktops = (int)e.NewValue; AppState.Save(); App.Main!.Show(new DesktopsPage()); };
+            nb.ValueChanged += (_, e) => { if (double.IsNaN(e.NewValue)) return; c.Desktops = (int)e.NewValue; Config.FillShortcuts(c.Shortcuts, c.Desktops); AppState.Save(); App.Main!.Show(new DesktopsPage()); };
             b.Children.Add(Ui.Card("", "Desktop count", "Highest N bound to Win+N. Windows keeps your extra desktops either way.", nb));
             b.Children.Add(Ui.Section("Per desktop"));
             var names = AppState.Status?.Names ?? [];

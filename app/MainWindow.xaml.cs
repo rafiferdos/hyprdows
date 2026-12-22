@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
         var da = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         AppWindow.Move(new Windows.Graphics.PointInt32(da.WorkArea.X + (da.WorkArea.Width - 1180) / 2, da.WorkArea.Y + (da.WorkArea.Height - 800) / 2));
         Title = "Hyprdows";
+        Closed += (_, _) => AppState.FlushNow();
         ApplyTheme();
         Host.ContentTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 28 } };
         Show(new OverviewPage());

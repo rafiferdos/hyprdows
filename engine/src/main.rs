@@ -23,7 +23,7 @@ use worker::{Cmd, PAUSED, TRAY_HWND};
 
 // ---------- autostart ----------
 pub fn set_autostart(on: bool) {
-    if std::env::var_os("HYPRDOWS_RECORD").is_some() { return; } // recording/dev runs must never touch the user's startup entry
+    if std::env::var_os("HYPRDOWS_RECORD").is_some() || !config::suffix().is_empty() { return; } // recording/dev runs must never touch the user's startup entry
     unsafe {
         let mut k = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), Some(0), KEY_SET_VALUE, &mut k).is_err() { return; }
@@ -68,13 +68,6 @@ fn tray_data(h: HWND) -> NOTIFYICONDATAW {
     d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; d.uCallbackMessage = WM_TRAY; d
 }
 
-fn open_app() {
-    if let Ok(exe) = std::env::current_exe() {
-        let app = exe.with_file_name("Hyprdows.exe");
-        if app.exists() { let _ = std::process::Command::new(app).spawn(); }
-    }
-}
-
 unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_TRAYNUM => {
@@ -96,10 +89,10 @@ unsafe extern "system" fn tray_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             let mut p = POINT::default(); let _ = GetCursorPos(&mut p); let _ = SetForegroundWindow(h);
             let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, Some(0), h, None).0;
             let _ = DestroyMenu(menu);
-            match id { 1 => open_app(), 2 => { PAUSED.store(!paused, Ordering::SeqCst); } 3 => { worker::send(Cmd::Reload); } 4 => { let mut d = tray_data(h); let _ = Shell_NotifyIconW(NIM_DELETE, &mut d); std::process::exit(0); } _ => {} }
+            match id { 1 => worker::send(Cmd::FocusApp), 2 => { PAUSED.store(!paused, Ordering::SeqCst); } 3 => { worker::send(Cmd::Reload); } 4 => { let mut d = tray_data(h); let _ = Shell_NotifyIconW(NIM_DELETE, &mut d); std::process::exit(0); } _ => {} }
             LRESULT(0)
         }
-        WM_TRAY if l.0 as u32 == WM_LBUTTONDBLCLK => { open_app(); LRESULT(0) }
+        WM_TRAY if l.0 as u32 == WM_LBUTTONDBLCLK => { worker::send(Cmd::FocusApp); LRESULT(0) }
         // Explorer restarted: its tray is empty, add our icon again
         _ if m != 0 && m == TASKBAR_MSG.load(Ordering::SeqCst) => {
             config::log("taskbar recreated, re-adding tray icon");
@@ -130,6 +123,23 @@ fn selftest() -> i32 {
     check("animation frame rate", w.last_fps >= 30.0, format!("{:.0} fps", w.last_fps));
     w.go_pub(a).unwrap(); // same desktop -> back-and-forth
     check("back-and-forth", w.vd.current().unwrap() == start, String::new());
+
+    // smoothness gates, with every desktop already seen once
+    let hz = unsafe { let dc = GetDC(None); let hz = GetDeviceCaps(Some(dc), VREFRESH); ReleaseDC(None, dc); hz.max(30) };
+    let frame_ms = 1000.0 / hz as f32;
+    for n in [0, 1, 2, start] { w.go_exact(n).unwrap(); }
+    let (mut first, mut gap, mut frames) = (0f32, 0f32, u32::MAX);
+    for n in [a, start, a, start] { w.go_exact(n).unwrap(); first = first.max(w.last_stats.first_motion_ms); gap = gap.max(w.last_stats.worst_gap_ms); frames = frames.min(w.last_stats.frames); }
+    check("motion starts quickly", first > 0.0 && first < 60.0, format!("worst first motion {first:.0} ms"));
+    check("no dropped frames", frames > 3 && gap < 2.5 * frame_ms, format!("worst gap {gap:.1} ms at {hz} Hz, min {frames} frames"));
+
+    // a second switch arriving mid-slide continues from the picture on screen
+    worker::SWITCHES.store(1, Ordering::SeqCst);
+    w.go_exact(a).unwrap();
+    check("slide interrupted, overlay kept", w.last_stats.interrupted && w.overlay_up(), format!("{} frames", w.last_stats.frames));
+    worker::SWITCHES.store(0, Ordering::SeqCst);
+    w.go_exact(start).unwrap();
+    check("retarget lands and overlay is removed", w.vd.current().unwrap() == start && !w.overlay_up() && !w.last_stats.interrupted, String::new());
     let mut c2 = w.cfg.clone(); c2.animation.mode = "native".into(); w.cfg = c2; w.go_pub(a).unwrap(); w.go_pub(start).unwrap();
     check("native mode switch", w.vd.current().unwrap() == start, String::new());
     let mut c3 = w.cfg.clone(); c3.animation.mode = "off".into(); w.cfg = c3; w.go_pub(a).unwrap(); w.go_pub(start).unwrap();
@@ -149,7 +159,7 @@ fn main() {
         std::process::exit(match audio::export_wavs(std::path::Path::new(&dir)) { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } });
     }
     unsafe {
-        let _m = CreateMutexW(None, true, w!("Local\\HyprdowsEngine")).ok();
+        let _m = CreateMutexW(None, true, &HSTRING::from(format!("Local\\HyprdowsEngine{}", config::suffix()))).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
         let cfg = Config::load();
         if !std::path::Path::new(&config::path()).exists() { cfg.save(); }

@@ -69,6 +69,15 @@ impl Vd {
         unsafe { let f: extern "system" fn(*mut c_void, *mut GUID) -> i32 = std::mem::transmute(slot(d.0, 4)); let mut g = GUID::zeroed(); f(d.0, &mut g); g }
     }
 
+    /// Cheap "which desktop am I on" (one COM object, no enumeration): safe to poll.
+    pub fn current_id(&self) -> R<GUID> {
+        unsafe {
+            let f: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 = std::mem::transmute(slot(self.mgr.0, 6));
+            let mut c = std::ptr::null_mut(); chk(f(self.mgr.0, &mut c), "GetCurrentDesktop")?;
+            Ok(self.id(&Com(c)))
+        }
+    }
+
     pub fn ids(&self) -> R<Vec<GUID>> { Ok(self.desktops()?.iter().map(|d| self.id(d)).collect()) }
 
     pub fn name(&self, d: &Com) -> String {

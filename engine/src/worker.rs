@@ -13,10 +13,32 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-#[derive(Debug, Clone)]
-pub enum Cmd { Goto(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String) }
+/// `Goto` comes from a hotkey (pressing the current desktop bounces back), `Show` from the app (it never bounces).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp }
 
-static PENDING: AtomicUsize = AtomicUsize::new(0);
+impl Cmd {
+    /// Commands that change the desktop: only these interrupt a running slide.
+    fn is_switch(&self) -> bool { matches!(self, Cmd::Goto(_) | Cmd::Show(_) | Cmd::Move(_) | Cmd::Last | Cmd::Next | Cmd::Prev) }
+}
+
+/// Collapse a backlog: of several "go to N" in a row only the last matters, and a warm-up is pointless before a switch.
+pub fn coalesce(batch: Vec<Cmd>) -> Vec<Cmd> {
+    let switching = batch.iter().any(Cmd::is_switch);
+    let mut out: Vec<Cmd> = Vec::new();
+    for c in batch {
+        if switching && c == Cmd::Warm { continue; }
+        match (out.last(), &c) {
+            // `Show`, not `Goto`: 1 -> 2 -> 1 queued while on 1 must stay on 1, not bounce away
+            (Some(Cmd::Goto(_) | Cmd::Show(_)), Cmd::Goto(n) | Cmd::Show(n)) => { let n = *n; *out.last_mut().unwrap() = Cmd::Show(n); }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Switch commands sent but not started yet.
+pub static SWITCHES: AtomicUsize = AtomicUsize::new(0);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 static EVENTS: OnceLock<Mutex<Vec<Box<dyn Fn(&str) + Send>>>> = OnceLock::new();
 pub static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -28,7 +50,7 @@ pub fn set_error_pub(e: &str) { set_error(e); }
 fn set_error(e: &str) { *LAST_ERROR.lock().unwrap() = e.to_string(); }
 
 pub fn init_tx(tx: Sender<Cmd>) { let _ = TX.set(Mutex::new(tx)); }
-pub fn send(c: Cmd) { PENDING.fetch_add(1, Ordering::SeqCst); if let Some(t) = TX.get() { let _ = t.lock().unwrap().send(c); } }
+pub fn send(c: Cmd) { if c.is_switch() { SWITCHES.fetch_add(1, Ordering::SeqCst); } if let Some(t) = TX.get() { let _ = t.lock().unwrap().send(c); } }
 pub fn on_event(f: Box<dyn Fn(&str) + Send>) { EVENTS.get_or_init(|| Mutex::new(vec![])).lock().unwrap().push(f); }
 fn emit(s: &str) { if let Some(e) = EVENTS.get() { for f in e.lock().unwrap().iter() { f(s); } } }
 
@@ -45,6 +67,8 @@ pub struct Worker {
     last_names: Instant,
     tray_idx: usize,
     audio_err: String,
+    cur_id: windows::core::GUID,
+    pub last_stats: crate::anim::Stats,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -86,13 +110,13 @@ fn activate(h: HWND) {
 
 impl Worker {
     pub fn new(cfg: Config) -> Result<Worker, String> {
-        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
         let vd = Vd::new()?;
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
         crate::input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new() })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default() })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -103,7 +127,18 @@ impl Worker {
         loop {
             let wait = self.deferred.iter().map(|d| d.0.saturating_duration_since(Instant::now())).min().map_or(150, |d| d.as_millis().min(150) as u64).max(1);
             match rx.recv_timeout(Duration::from_millis(wait)) {
-                Ok(c) => { PENDING.fetch_sub(1, Ordering::SeqCst); if matches!(c, Cmd::Quit) { break; } self.handle(c); }
+                Ok(c) => {
+                    let mut batch = vec![c];
+                    batch.extend(rx.try_iter());
+                    let queued = batch.iter().filter(|c| c.is_switch()).count();
+                    let batch = coalesce(batch);
+                    SWITCHES.fetch_sub(queued - batch.iter().filter(|c| c.is_switch()).count(), Ordering::SeqCst);
+                    if batch.contains(&Cmd::Quit) { break; }
+                    for c in batch {
+                        if c.is_switch() { SWITCHES.fetch_sub(1, Ordering::SeqCst); }
+                        self.handle(c);
+                    }
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.sync(),
                 Err(_) => break,
             }
@@ -144,15 +179,20 @@ impl Worker {
             Ok(()) => { if !quiet { set_error(""); } }
             Err(e) => { crate::config::log(&format!("command {c:?} failed: {e}")); set_error(&format!("{c:?}: {e}")); }
         }
+        // an interrupted slide leaves the overlay up for the next switch; if none is coming, take it down
+        if SWITCHES.load(Ordering::SeqCst) == 0 { if let Some(a) = self.anim.as_mut() { a.release(); } }
         self.sync();
     }
 
     fn exec(&mut self, c: Cmd) -> Result<(), String> {
         let active = self.cfg.engine_enabled && !PAUSED.load(Ordering::SeqCst);
-        if !active && !matches!(c, Cmd::Reload | Cmd::PlaySound(_) | Cmd::Preview | Cmd::Warm | Cmd::Rename(..)) { return Ok(()); }
+        if !active && !matches!(c, Cmd::Reload | Cmd::PlaySound(_) | Cmd::Preview | Cmd::Warm | Cmd::Rename(..) | Cmd::FocusApp) { return Ok(()); }
         match c {
-            Cmd::Warm => { if let Some(a) = self.anim.as_mut() { a.warm(); } }
+            // Win went down: grab the screen now, and remember it (Win+Tab and Ctrl+Win+arrows start here too)
+            Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); } } }
             Cmd::Goto(n) => self.go(n)?,
+            Cmd::Show(n) => self.go_inner(n, false)?,
+            Cmd::FocusApp => self.focus_app(),
             Cmd::Last => { let p = self.prev; self.go(p)? }
             Cmd::Next => { let c = self.vd.current()?; let n = (c + 1).min(self.cfg.desktops as usize - 1); if n != c { self.go(n)? } }
             Cmd::Prev => { let c = self.vd.current()?; if c > 0 { self.go(c - 1)? } }
@@ -191,6 +231,7 @@ impl Worker {
         if self.cfg.create_on_demand { self.vd.ensure_count(target + 1)?; } else if target >= self.vd.count()? { return Ok(()); }
         self.switch_to(cur, target)?;
         self.sync();
+        if SWITCHES.load(Ordering::SeqCst) > 0 { return Ok(()); } // already on the way elsewhere
         if self.cfg.smart_focus { self.focus_top(); }
         self.launch_if_empty(target);
         Ok(())
@@ -208,25 +249,48 @@ impl Worker {
     fn switch_to(&mut self, from: usize, to: usize) -> Result<(), String> {
         let dir = if to > from { 1 } else { -1 };
         let mode = self.cfg.animation.mode.clone();
-        let use_custom = mode == "hyprdows" && self.anim.is_some() && !(self.cfg.skip_anim_fullscreen && is_fullscreen());
+        // a slide already on screen is continued even if the foreground looks fullscreen (that is our own overlay)
+        let sliding = self.anim.as_ref().is_some_and(|a| a.overlay_up());
+        let use_custom = mode == "hyprdows" && (sliding || !(self.cfg.skip_anim_fullscreen && is_fullscreen()));
         let sound = self.cfg.sound.clone();
         if use_custom {
+            if self.anim.as_ref().map_or(true, |a| a.outdated()) { self.anim = None; self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); }
+        }
+        if let Some(mut anim) = if use_custom { self.anim.take() } else { None } {
             let ids = self.vd.ids()?;
             let mids: Vec<u128> = (if dir > 0 { (from + 1..to).collect::<Vec<_>>() } else { (to + 1..from).rev().collect() }).iter().map(|&i| ids[i].to_u128()).collect();
-            let mut anim = self.anim.take().unwrap(); let mut audio = self.audio.take();
+            let mut audio = self.audio.take();
             let vd = &self.vd;
-            let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation,
-                &mut || vd.switch_instant(to).is_ok(), &|| PENDING.load(Ordering::SeqCst) > 0,
-                &mut |e| match e { AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) }, dir);
+            let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
+                &mut || vd.switch_instant(to).is_ok(), &|| SWITCHES.load(Ordering::SeqCst) > 0,
+                &mut |e| match e { AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) });
             self.anim = Some(anim); self.audio = audio;
             match r {
-                Ok(st) => { self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0); return Ok(()); }
-                Err(e) => { crate::config::log(&format!("custom animation failed ({e}), using native")); }
+                Ok(st) => {
+                    self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
+                    self.last_stats = st;
+                    crate::config::log(&format!("slide {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms{}", from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms, if st.interrupted { ", retargeted" } else { "" }));
+                    return Ok(());
+                }
+                Err(e) => crate::config::log(&format!("custom animation failed ({e}), using native")),
             }
         }
-        if mode == "off" { self.vd.switch_instant(to)?; } else { self.vd.switch_native(to)?; self.vd.wait_native(); }
+        if let Some(a) = self.anim.as_mut() { a.release(); }
+        // no wait after a native switch: it would block the next key press for the whole animation
+        if mode == "off" { self.vd.switch_instant(to)?; } else { self.vd.switch_native(to)?; }
         Self::snd(&mut self.audio, &sound, true, dir, 0, 1);
         Ok(())
+    }
+
+    /// Bring the running settings window to this desktop, or start it.
+    fn focus_app(&self) {
+        let Ok(h) = (unsafe { FindWindowW(windows::core::w!("WinUIDesktopWin32WindowClass"), windows::core::w!("Hyprdows")) }) else {
+            if let Ok(exe) = std::env::current_exe() { let app = exe.with_file_name("Hyprdows.exe"); if app.exists() { let _ = std::process::Command::new(app).spawn(); } }
+            return;
+        };
+        if let Ok(cur) = self.vd.current() { if !self.vd.on_current(h) { let _ = self.vd.move_window(h, cur); } }
+        unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
+        activate(h);
     }
 
     fn move_active(&mut self, n: usize) -> Result<(), String> {
@@ -234,6 +298,7 @@ impl Worker {
         if !is_app_window(h) || n == self.vd.current()? { return Ok(()); }
         if self.cfg.create_on_demand { self.vd.ensure_count(n + 1)?; }
         self.vd.move_window(h, n)?;
+        if let (Ok(ids), Some(a)) = (self.vd.ids(), self.anim.as_mut()) { if let Some(id) = ids.get(n) { a.forget(id.to_u128()); } }
         if self.cfg.follow_on_move { self.go_inner(n, false)?; activate(h); }
         Ok(())
     }
@@ -254,18 +319,22 @@ impl Worker {
     /// Track desktop changes from any source (Win+Tab, Ctrl+Win+Arrow, touchpad) for the tray, back-and-forth and the app,
     /// and re-publish the status whenever anything the app displays changes.
     pub fn sync(&mut self) {
-        let Ok(idx) = self.vd.current() else { return };
-        let count = self.vd.count().unwrap_or(0);
-        if idx != self.last_idx { self.prev = self.last_idx; self.last_idx = idx; }
+        let Ok(id) = self.vd.current_id() else { return };
         let err = LAST_ERROR.lock().unwrap().clone();
-        let sig = format!("{idx}|{count}|{err}|{}|{}|{}|{}|{}", crate::input::REINSTALLS.load(Ordering::Relaxed), crate::input::installed(), PAUSED.load(Ordering::SeqCst), self.cfg.engine_enabled, self.audio_err);
-        if sig != self.last_sig || self.last_names.elapsed() > Duration::from_secs(5) { self.last_sig = sig; self.publish(idx, count, &err); }
+        let sig = format!("{err}|{}|{}|{}|{}|{}", crate::input::REINSTALLS.load(Ordering::Relaxed), crate::input::installed(), PAUSED.load(Ordering::SeqCst), self.cfg.engine_enabled, self.audio_err);
+        // idle fast path: enumerating desktops several times a second cost measurable CPU
+        if id == self.cur_id && sig == self.last_sig && self.last_names.elapsed() < Duration::from_secs(5) { return; }
+        let Ok(ids) = self.vd.ids() else { return };
+        let Some(idx) = ids.iter().position(|g| *g == id) else { return };
+        if id != self.cur_id && idx != self.last_idx { self.prev = self.last_idx; self.last_idx = idx; }
+        self.cur_id = id; self.last_sig = sig;
+        self.publish(idx, ids.len(), &err);
     }
 
     fn publish(&mut self, idx: usize, count: usize, err: &str) {
         self.last_names = Instant::now();
         let names: Vec<String> = self.vd.desktops().map(|ds| ds.iter().map(|d| self.vd.name(d)).collect()).unwrap_or_default();
-        let s = serde_json::json!({"event":"desktop_changed","idx":idx,"count":count,"names":names,"fps":self.last_fps,"paused":PAUSED.load(Ordering::SeqCst),"version":"2.0.2",
+        let s = serde_json::json!({"event":"desktop_changed","idx":idx,"count":count,"names":names,"fps":self.last_fps,"paused":PAUSED.load(Ordering::SeqCst),"version":env!("CARGO_PKG_VERSION"),
             "animator":self.anim.is_some(),"audio":self.audio.is_some() && self.audio_err.is_empty(),"audio_error":self.audio_err,
             "engine_enabled":self.cfg.engine_enabled,"hook_installed":crate::input::installed(),"hook_reinstalls":crate::input::REINSTALLS.load(Ordering::Relaxed),"last_error":err}).to_string();
         *STATUS.lock().unwrap() = s.clone();
@@ -274,7 +343,19 @@ impl Worker {
         if t != 0 && idx != self.tray_idx { self.tray_idx = idx; unsafe { let _ = PostMessageW(Some(HWND(t as *mut _)), WM_APP + 2, WPARAM(idx + 1), LPARAM(0)); } }
     }
 
-    pub fn animator_mut(&mut self) -> Option<&mut Animator> { self.anim.as_mut() }
-    pub fn audio_mut(&mut self) -> Option<&mut Audio> { self.audio.as_mut() }
+    pub fn overlay_up(&self) -> bool { self.anim.as_ref().is_some_and(|a| a.overlay_up()) }
     pub fn go_pub(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, true) }
+    pub fn go_exact(&mut self, n: usize) -> Result<(), String> { self.go_inner(n, false) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Cmd::*;
+    #[test] fn backlog_collapses_to_the_last_desktop() {
+        assert_eq!(coalesce(vec![Warm, Goto(1), Warm, Goto(2), Goto(0)]), vec![Show(0)]);
+        assert_eq!(coalesce(vec![Goto(3)]), vec![Goto(3)]);             // a single press keeps its back-and-forth meaning
+        assert_eq!(coalesce(vec![Goto(1), Move(2), Goto(0)]), vec![Goto(1), Move(2), Goto(0)]); // moves are never dropped
+        assert_eq!(coalesce(vec![Warm]), vec![Warm]);
+    }
 }

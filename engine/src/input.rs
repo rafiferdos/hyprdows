@@ -118,7 +118,7 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                         if held.is_repeat(vk, now) { return LRESULT(1); } // auto-repeat of a press we already handled
                         let (mods, burst) = resolve_mods(&async_down, &|v| TRACK[(v & 255) as usize].load(Ordering::Relaxed), now);
                         let hit = BINDINGS.try_lock().ok().and_then(|b| b.iter().find(|b| b.vk == vk && b.mods == mods).map(|b| b.cmd.clone()));
-                        if mods & MOD_WIN != 0 { config::log(&format!("hook: vk={vk:#04x} mods={mods:#x}{} -> {}", if burst != 0 { format!(" (burst {burst:#x})") } else { String::new() }, hit.as_ref().map_or("no binding".to_string(), |c| format!("{c:?}")))); }
+                        if mods & MOD_WIN != 0 && vk != 0xE8 { config::log(&format!("hook: vk={vk:#04x} mods={mods:#x}{} -> {}", if burst != 0 { format!(" (burst {burst:#x})") } else { String::new() }, hit.as_ref().map_or("no binding".to_string(), |c| format!("{c:?}")))); }
                         if let Some(c) = hit { held.add(vk, now); drop(held); mask_start(); worker::send(c); return LRESULT(1); }
                     }
                 }

@@ -24,9 +24,9 @@ public sealed class EngineClient
         {
             try
             {
-                using var ev = new NamedPipeClientStream(".", "hyprdows-events", PipeDirection.In, PipeOptions.Asynchronous);
+                using var ev = new NamedPipeClientStream(".", "hyprdows-events" + AppState.Suffix, PipeDirection.In, PipeOptions.Asynchronous);
                 await ev.ConnectAsync(1500);
-                using var cmd = new NamedPipeClientStream(".", "hyprdows", PipeDirection.InOut, PipeOptions.None);
+                using var cmd = new NamedPipeClientStream(".", "hyprdows" + AppState.Suffix, PipeDirection.InOut, PipeOptions.None);
                 await cmd.ConnectAsync(1500);
                 _pipe = cmd;
                 Connected = true; Raise();
@@ -70,6 +70,22 @@ public sealed class EngineClient
         }
         catch { }
     }
+
+    /// A second launch: ask the engine to bring the running window here. False if the engine can't be reached.
+    public static bool FocusExisting()
+    {
+        try
+        {
+            using var p = new NamedPipeClientStream(".", "hyprdows" + AppState.Suffix, PipeDirection.InOut);
+            p.Connect(700);
+            AllowSetForegroundWindow(-1);
+            p.Write("{\"cmd\":\"focus_app\"}\n"u8);
+            p.Flush();
+            return true;
+        }
+        catch { return false; }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
 
     public void Send(object cmd)
     {

@@ -76,6 +76,14 @@ pub fn default_shortcuts(n: u32) -> Vec<Shortcut> {
     v
 }
 
+/// Add the default binding for every action that has none (more desktops, or a new version with new actions).
+/// A shortcut the user disabled stays: it is listed with empty keys.
+pub fn fill_shortcuts(v: &mut Vec<Shortcut>, n: u32) {
+    for d in default_shortcuts(n) {
+        if !v.iter().any(|s| s.action == d.action) { v.push(d); }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -86,6 +94,9 @@ impl Default for Config {
         }
     }
 }
+
+/// Dev/test instances (own config folder) get their own mutex and pipes, so they run beside the installed engine.
+pub fn suffix() -> &'static str { if std::env::var_os("HYPRDOWS_CONFIG_DIR").is_some() { "-dev" } else { "" } }
 
 pub fn dir() -> PathBuf {
     if let Some(d) = std::env::var_os("HYPRDOWS_CONFIG_DIR") { return PathBuf::from(d); } // portable mode / dev
@@ -107,10 +118,22 @@ pub fn path() -> PathBuf { dir().join("config.json") }
 
 impl Config {
     pub fn load() -> Config {
-        let mut c: Config = std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut c = match std::fs::read_to_string(path()) {
+            Ok(s) => serde_json::from_str(s.trim_start_matches('\u{feff}')).unwrap_or_else(|e| {
+                // keep the user's file: defaults would otherwise overwrite it on the next save
+                let bad = dir().join("config.json.bad");
+                if std::fs::read_to_string(&bad).ok().as_deref() != Some(s.as_str()) {
+                    let _ = std::fs::write(&bad, &s);
+                    log(&format!("config.json is unreadable ({e}); using defaults, original copied to config.json.bad"));
+                }
+                Config::default()
+            }),
+            Err(_) => Config::default(),
+        };
         c.desktops = c.desktops.clamp(1, 9);
         c.animation.duration_ms = c.animation.duration_ms.clamp(40, 3000);
         c.sound.volume = c.sound.volume.clamp(0.0, 1.0);
+        fill_shortcuts(&mut c.shortcuts, c.desktops);
         c
     }
     pub fn save(&self) {
@@ -180,6 +203,14 @@ mod tests {
         let mid = easing(b, 0.3); assert!(mid > 0.6 && mid < 1.0, "fast start, got {mid}");
         let mut last = 0.0; for i in 0..=100 { let v = easing(b, i as f32 / 100.0); assert!(v >= last - 1e-4); last = v; }
         assert!((easing([0.0, 0.0, 1.0, 1.0], 0.5) - 0.5).abs() < 1e-3);
+    }
+    #[test] fn shortcuts_are_filled_but_never_overwritten() {
+        let mut v = vec![Shortcut { action: "goto:1".into(), keys: "".into() }, Shortcut { action: "goto:2".into(), keys: "Win+F2".into() }];
+        fill_shortcuts(&mut v, 3);
+        assert_eq!(v.iter().filter(|s| s.action == "goto:1").count(), 1);
+        assert_eq!(v[0].keys, ""); assert_eq!(v[1].keys, "Win+F2");
+        assert!(v.iter().any(|s| s.action == "move:3" && s.keys == "Win+Shift+3"));
+        assert_eq!(parse_keys(""), None);
     }
     #[test] fn config_roundtrip() {
         let c = Config::default(); let s = serde_json::to_string(&c).unwrap(); let d: Config = serde_json::from_str(&s).unwrap(); assert_eq!(c, d);

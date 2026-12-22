@@ -54,6 +54,12 @@ public class Config
         v.Add(new() { Action = "next", Keys = "Win+Shift+Right" });
         return v;
     }
+
+    /// Default binding for every action that has none (same rule as the engine). Disabled ones are listed with empty keys.
+    public static void FillShortcuts(List<Shortcut> v, int n)
+    {
+        foreach (var d in DefaultShortcuts(n)) if (!v.Any(s => s.Action == d.Action)) v.Add(d);
+    }
 }
 
 public record EngineStatus(int Idx, int Count, string[] Names, double Fps, bool Paused, string Version, bool Animator, bool Audio,
@@ -64,13 +70,27 @@ public static class AppState
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true, PropertyNameCaseInsensitive = true };
     public static string Dir => Environment.GetEnvironmentVariable("HYPRDOWS_CONFIG_DIR") is { Length: > 0 } d ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hyprdows");
     public static string ConfigPath => Path.Combine(Dir, "config.json");
+    /// Set for dev/test instances (own config folder): separate pipes and mutex, so they run beside the installed app.
+    public static string Suffix => Environment.GetEnvironmentVariable("HYPRDOWS_CONFIG_DIR") is { Length: > 0 } ? "-dev" : "";
     public static Config Cfg { get; set; } = Load();
     public static EngineClient Engine { get; } = new();
     public static EngineStatus? Status { get; set; }
 
     public static Config Load()
     {
-        try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath), Json) ?? new(); } catch { return new(); }
+        var c = new Config();
+        try
+        {
+            if (File.Exists(ConfigPath))
+            {
+                var text = File.ReadAllText(ConfigPath);
+                try { c = JsonSerializer.Deserialize<Config>(text, Json) ?? c; }
+                catch (JsonException) { File.WriteAllText(ConfigPath + ".bad", text); } // keep the user's file before we overwrite it
+            }
+        }
+        catch (IOException) { }
+        Config.FillShortcuts(c.Shortcuts, Math.Clamp(c.Desktops, 1, 9));
+        return c;
     }
 
     static Microsoft.UI.Dispatching.DispatcherQueueTimer? _t;
@@ -84,7 +104,10 @@ public static class AppState
         _t.Tick -= Flush; _t.Tick += Flush;
         _t.Stop(); _t.Start();
     }
-    static void Flush(Microsoft.UI.Dispatching.DispatcherQueueTimer s, object e)
+    static void Flush(Microsoft.UI.Dispatching.DispatcherQueueTimer s, object e) => Write();
+    /// Closing the window inside the debounce delay must not lose the last change.
+    public static void FlushNow() { if (_t is { IsRunning: true }) { _t.Stop(); Write(); } }
+    static void Write()
     {
         try
         {
