@@ -286,8 +286,8 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
             if sc.switcher { crate::input::alt_done(session); }
             left = Instant::now();
             let d = if d < ids.len() { d } else { sc.cur }; let stay = d == sc.cur;
-            // the window to type in afterwards
-            let win = w.map(|w| sc.wins[w].hwnd).or_else(|| if stay { (!quiet).then_some(before.0 as isize) } else { sc.on(d).find(|&i| env.cfg.smart_focus && !sc.wins[i].small).map(|i| sc.wins[i].hwnd) });
+            // the window to type in afterwards. The one from before may have been dragged to another workspace: stay here then
+            let win = w.map(|w| sc.wins[w].hwnd).or_else(|| if quiet { None } else if stay && env.vd.on_current(before) { Some(before.0 as isize) } else { sc.on(d).find(|&i| env.cfg.smart_focus && !sc.wins[i].small).map(|i| sc.wins[i].hwnd) });
             if !stay { *settled.lock().unwrap() = worker::switch_watch(env.vd, ids[sc.cur], ids[d], env.stuck); }
             sc.close(d); starting.clear(); live::stop(lives.drain().map(|l| l.1).collect());
             let vd = env.vd;

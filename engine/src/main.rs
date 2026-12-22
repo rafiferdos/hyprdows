@@ -224,6 +224,7 @@ fn selftest() -> i32 {
             let t = std::thread::spawn(move || { let mut at = 0; while !overview::is_open() { std::thread::sleep(std::time::Duration::from_millis(1)); } for (ms, e) in ev { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; overview::post(e); } });
             w.overview().unwrap(); let _ = t.join(); let r = w.last_overview; pump(250); r
         };
+        let name = |h: HWND| wins.iter().position(|&x| x == h).map_or("another program".to_string(), |i| format!("window {i}")); let desk = |w: &worker::Worker, h: HWND| w.vd.window_desktop(h).and_then(|d| ids.iter().position(|i| *i == d));
         let typed = |s: &str| s.chars().enumerate().map(|(i, c)| (900 + i as u64 * 60, Char(c))).collect::<Vec<_>>();
         let front = GetForegroundWindow();
         let r = play(&mut w, vec![(1200, Key(0x1B))]);
@@ -240,7 +241,7 @@ fn selftest() -> i32 {
         let from = (inside(r0.left as f32 + 60.0, start, sw), (p[start][1] + ((r0.top as f32 + 60.0) / sh - 0.5) * p[start][2]) * sh); let next = (start + 1) % n; let goal = (p[next][0] * sw, p[next][1] * sh);
         let mut ev = vec![(900, Down(from.0, from.1))]; for k in 1..=10 { let t = k as f32 / 10.0; ev.push((900 + k * 20, Mouse(from.0 + (goal.0 - from.0) * t, from.1 + (goal.1 - from.1) * t))); } ev.extend([(1130, Up(goal.0, goal.1)), (1600, Key(0x1B))]);
         play(&mut w, ev);
-        check("dragging moves a window to another workspace", w.vd.window_desktop(wins[0]) == Some(ids[next]) && w.vd.current().unwrap() == start, String::new());
+        check("dragging moves a window to another workspace", w.vd.window_desktop(wins[0]) == Some(ids[next]) && w.vd.current().unwrap() == start, format!("window 0 on {:?}, wanted {next}, here {:?}, started on {start}", desk(&w, wins[0]), w.vd.current()));
         let cedar = w.vd.window_desktop(wins[2]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap();
         let mut ev = typed("cedar"); ev.push((1500, Key(0x0D))); play(&mut w, ev);
         let mut t = [0u16; 32]; let len = GetWindowTextW(GetForegroundWindow(), &mut t); let front = String::from_utf16_lossy(&t[..len as usize]);
@@ -288,13 +289,14 @@ fn selftest() -> i32 {
         }
         // tap to another workspace, and while that slides hold Alt and press Tab twice
         let far = w.vd.window_desktop(wins[1]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap(); order(&[wins[4], wins[1], wins[8], wins[5]]);
+        use_(&[wins[4]]); pump(100); order(&[wins[4], wins[1], wins[8], wins[5]]);
         let t = std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(100)); let s = input::fake_down(); worker::send(Cmd::AltTab(1, s)); std::thread::sleep(std::time::Duration::from_millis(300)); worker::send(Cmd::AltTab(1, s)); std::thread::sleep(std::time::Duration::from_millis(900)); input::fake_up(); });
         w.last_overview = Default::default(); w.handle(Cmd::AltTab(1, 5)); w.drain(); let _ = t.join(); w.drain(); pump(200);
-        check("Alt+Tab again while the last one still slides", far != start && w.last_overview.windows == 16 && GetForegroundWindow() == wins[8] && !w.overlay_up(), format!("{} windows shown", w.last_overview.windows)); w.go_exact(start).unwrap(); pump(100);
+        check("Alt+Tab again while the last one still slides", far != start && w.last_overview.windows == 16 && GetForegroundWindow() == wins[8] && !w.overlay_up(), format!("{} windows shown, in front {}", w.last_overview.windows, name(GetForegroundWindow()))); w.go_exact(start).unwrap(); pump(100);
         // the window that would be next is closed by its program
         worker::RECENT.lock().unwrap().clear(); use_(&[wins[4]]); pump(100); order(&[wins[4], wins[8], wins[0]]); let dying = wins[8].0 as isize;
         let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(700)); let _ = PostMessageW(Some(HWND(dying as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); });
-        let r = hold(&mut w, vec![], 1600); let _ = t.join(); check("a window that closes meanwhile makes room for the next one", !IsWindow(Some(wins[8])).as_bool() && GetForegroundWindow() == wins[0] && r.clean, String::new());
+        let r = hold(&mut w, vec![], 1600); let _ = t.join(); check("a window that closes meanwhile makes room for the next one", !IsWindow(Some(wins[8])).as_bool() && GetForegroundWindow() == wins[0] && r.clean, format!("closed: {}, in front {}, clean {}, {} shown", !IsWindow(Some(wins[8])).as_bool(), name(GetForegroundWindow()), r.clean, r.windows));
         w.cfg.carousel.all_workspaces = false; use_(&[wins[4]]); pump(100); let r = hold(&mut w, vec![], 700); check("only this workspace, if wanted", r.windows < 6 && w.vd.current().unwrap() == start, format!("{} windows", r.windows));
         let (_, seen) = on_screen(&mut w, 9, |w| for i in 0..4 { play(w, vec![(1000, if i % 2 == 0 { Key(0x1B) } else { digit })]); });
         check("overview is smooth with 16 windows", seen < 2.5 * frame_ms, format!("worst gap on screen {seen:.1} ms at {hz} Hz"));
