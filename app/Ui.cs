@@ -33,7 +33,7 @@ public static class Ui
     public static ScrollViewer Page(string title, string subtitle, Action<StackPanel> build)
     {
         // stretched up to a readable width: every page is equally wide, whatever is on it
-        var body = new StackPanel { Spacing = 8, MaxWidth = 1200 };
+        var body = new StackPanel { Spacing = 8, MaxWidth = 1800 };
         if (title.Length > 0)
             body.Children.Add(new StackPanel { Spacing = 2, Margin = new Thickness(0, 4, 0, 10), Children = {
                 new TextBlock { Text = title, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] },

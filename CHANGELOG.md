@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2.2.0 (unreleased)
-- Every page fills the window: two columns when wide, one column when narrow, with the sidebar collapsing to icons or a menu button.
+- Every page uses the window's width: up to three columns when wide, one when narrow, with the sidebar collapsing to icons or a menu button.
 - Settings are easier to read: small animated pictures show what each behavior, sound and rule setting does, and shortcuts are drawn as keys.
 - The animation preview sits at the top, follows the chosen mode and direction, and plays once instead of looping.
 - Calmer look: plain page titles and colored icons replace the gradient banners and icon squares.

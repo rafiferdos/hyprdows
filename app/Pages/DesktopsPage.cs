@@ -14,19 +14,21 @@ public sealed class DesktopsPage : Page
             b.Children.Add(Ui.Card("\uE7F4", "Desktop count", "Highest N bound to Win+N. Windows keeps your extra desktops either way.", nb));
             b.Children.Add(Ui.Section("Per desktop"));
             var names = AppState.Status?.Names ?? [];
+            var rows = new Columns();
+            b.Children.Add(rows);
             for (int i = 1; i <= c.Desktops; i++)
             {
                 int n = i;
                 var name = new TextBox { PlaceholderText = "Name", Width = 150, Text = n - 1 < names.Length ? names[n - 1] : "" };
                 name.LostFocus += (_, _) => AppState.Engine.Send(new { cmd = "rename", n, name = name.Text });
-                var cmd = new TextBox { PlaceholderText = "App to open when empty", Width = 260, Text = c.Launch.TryGetValue(n.ToString(), out var v) ? v : "" };
+                var cmd = new TextBox { PlaceholderText = "App to open when empty", Width = 200, Text = c.Launch.TryGetValue(n.ToString(), out var v) ? v : "" };
                 cmd.TextChanged += (_, _) => { if (string.IsNullOrWhiteSpace(cmd.Text)) c.Launch.Remove(n.ToString()); else c.Launch[n.ToString()] = cmd.Text.Trim(); AppState.Save(); };
                 var browse = Ui.Btn("", async () =>
                 {
                     var pk = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(App.Main!.AppWindow.Id) { FileTypeFilter = { ".exe", ".lnk" } };
                     var f = await pk.PickSingleFileAsync(); if (f != null) cmd.Text = f.Path;
                 }, "\uE838");
-                b.Children.Add(Ui.Card("\uE7F4", $"Desktop {n}", "Name · launch-on-empty app",
+                rows.Children.Add(Ui.Card("\uE7F4", $"Desktop {n}", "Name · launch-on-empty app",
                     new Wrap(name, cmd, browse)));
             }
         });

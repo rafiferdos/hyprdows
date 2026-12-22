@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
 namespace Hyprdows;
 
-/// Cards in one column, or two when there is room for two comfortable ones. Cards in a row share its height.
+/// Cards in one column, or up to three when there is room for comfortable ones. Cards in a row share its height.
 public sealed class Columns : Panel
 {
     const double MinColumn = 480, Gap = 8;
@@ -13,7 +13,7 @@ public sealed class Columns : Panel
     static (int n, double width) Split(double total)
     {
         if (double.IsInfinity(total)) return (1, MinColumn);
-        int n = total >= MinColumn * 2 + Gap ? 2 : 1;
+        int n = Math.Clamp((int)((total + Gap) / (MinColumn + Gap)), 1, 3);
         return (n, (total - Gap * (n - 1)) / n);
     }
 
