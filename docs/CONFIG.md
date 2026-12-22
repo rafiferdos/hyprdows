@@ -11,6 +11,10 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | `follow_on_move` | `true` | Win+Shift+N also switches to desktop N |
 | `create_on_demand` | `true` | Create missing desktops up to N |
 | `skip_anim_fullscreen` | `true` | Use Windows' own switch when a fullscreen app is in front |
+| `onboarded` | `false` | The setup check has been completed |
+| `popup` | `true` | Show the desktop number and name after a switch |
+| `wheel` | `true` | Win + mouse wheel switches desktops |
+| `rules` | `{}` | `{"slack.exe": 4}`: new windows of that program go to desktop 4 |
 | `autostart` | `true` | Start the engine at sign-in (HKCU `Run`) |
 | `animation.mode` | `"hyprdows"` | `"hyprdows"` (GPU slide-through), `"native"`, `"off"` |
 | `animation.style` | `"slide"` | `"slide"` (horizontal) or `"slidevert"` |
@@ -29,14 +33,14 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 
 ## Shortcuts
 
-Actions: `goto:N`, `move:N`, `last`, `pin`, `next`, `prev`. Keys are `Modifier+Modifier+Key`, for example `Win+Shift+3`.
+Actions: `goto:N`, `move:N`, `last`, `pin`, `next`, `prev`, `scratch`, `scratch_set`. Empty `keys` turns a shortcut off. Keys are `Modifier+Modifier+Key`, for example `Win+Shift+3`.
 
 - Modifiers: `Win`, `Shift`, `Ctrl`, `Alt`
 - Keys: `0`–`9`, `A`–`Z`, `F1`–`F24`, `Left`, `Right`, `Up`, `Down`, `Tab`, `Space`, `Enter`, `Escape`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `Semicolon`, `Quote`, `LBracket`, `RBracket`, `Backslash`
 
 Hyprdows only claims the exact modifier set you write, so `Win+1` does not fire for `Win+Shift+1`, and other tools' `Ctrl+Win` or `Alt+Win` shortcuts keep working.
 
-Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last), `Win+Shift+P` (pin), `Win+Shift+Left/Right` (previous/next).
+Defaults: `Win+1…9` (go), `Win+Shift+1…9` (move window), `Win+Grave` (last), `Win+Shift+P` (pin), `Win+Shift+Left/Right` (previous/next), `Win+Shift+X` (mark scratchpad), `Win+Shift+Grave` (show/minimize scratchpad).
 
 ## Environment variables
 

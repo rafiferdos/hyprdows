@@ -44,7 +44,7 @@ public static class Ui
                 new TextBlock { Text = title, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Foreground = OnGradient() },
                 new TextBlock { Text = subtitle, Style = (Style)Application.Current.Resources["BodyTextBlockStyle"], Foreground = OnGradient(235), TextWrapping = TextWrapping.Wrap } } }
         };
-        body.Children.Add(header);
+        if (title.Length > 0) body.Children.Add(header);
         build(body);
         Stagger(body.Children);
         return new ScrollViewer { Content = new Grid { Padding = new Thickness(40, 8, 40, 40), Children = { body } } };

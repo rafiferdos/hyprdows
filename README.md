@@ -25,6 +25,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 - **Slide-through animation:** going 1 → 3 shows desktop 2 flying past in a single GPU-drawn slide along a bezier curve you can edit, instead of Windows' stepwise animation.
 - **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Four synthesized packs.
 - **Everything configurable in a native app**, with live curve preview, rebindable shortcuts and per-desktop settings.
+- **A first-run setup check** that tells you which shortcuts already mean something on your PC and lets you decide.
 
 ## Features
 
@@ -34,6 +35,11 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 | 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
 | 🎞️ **GPU slide-through** | Hyprland-style continuous slide, horizontal or vertical, any bezier curve, duration and "extra time per desktop passed". Or Windows' native animation, or none. |
 | 🔊 **Switch sounds** | Detent, Glass, Air and Pebble packs, with volume, pitch, tick and stereo-pan controls. Samples below. |
+| 🧭 **Setup check** | On first run: finds shortcuts already used by Windows or running apps (Windows Terminal, PowerToys, AutoHotkey…). Keep yours, keep theirs, or take a free alternative. |
+| 💬 **Desktop popup** | The desktop number and name appear for a moment after each switch, in every animation mode. |
+| 🖱️ **Win + mouse wheel** | Hold Win and scroll to go to the previous or next desktop. |
+| 📌 **App rules** | "Slack always opens on desktop 4": new windows of a program are sent to its desktop. |
+| 🗂️ **Scratchpad** | Mark any window (**Win+Shift+X**), then bring it to you or minimize it from any desktop (**Win+Shift+`**). |
 | 🎯 **Smart focus** | After a switch a window on the new desktop gets focus, so you can type immediately. |
 | 🚀 **Launch on empty** | Bind an app to a desktop; switching to it while empty starts it. |
 | 🔢 **Tray indicator** | Shows the current desktop number, in sync with Win+Tab and Ctrl+Win+Arrow too. |
@@ -43,8 +49,10 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 ## The app
 
 <p align="center">
-  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: current desktop, desktop switcher, quick settings and preview buttons" width="49%">
+  <img src="docs/img/app-overview.png" alt="Hyprdows Overview page with colorful gradient tabs: current desktop, desktop switcher, quick settings" width="49%">
+  <img src="docs/img/app-setup.png" alt="Hyprdows setup check: conflicting shortcuts with a choice for each" width="49%">
   <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: duration, slide-through toggle, draggable bezier curve editor and live preview" width="49%">
+  <img src="docs/img/app-rules.png" alt="Hyprdows Rules page: app rules and scratchpad" width="49%">
 </p>
 
 A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls, system accent colour and light/dark theme.
@@ -84,7 +92,7 @@ The samples are exported straight from the engine (`hyprdows-engine.exe --export
 
 Requires **Windows 11 24H2 or newer** (the virtual desktop interface layout it uses).
 
-**From a release:** download `Hyprdows-x.y.z-win-x64.zip` from [Releases](https://github.com/rafiferdos/hyprdows/releases/latest), extract it and run `install.ps1`. It is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows.
+**From a release:** download `Hyprdows-x.y.z-win-x64.zip` from [Releases](https://github.com/rafiferdos/hyprdows/releases/latest), extract it and **double-click `Install.cmd`**. It is self-contained (about 230 MB extracted: it bundles .NET and the Windows App SDK), copies to `%LOCALAPPDATA%\Hyprdows`, adds a Start menu entry and starts the engine, which then starts with Windows.
 
 **From source** (Rust + .NET 10 SDK):
 
@@ -94,6 +102,8 @@ cd hyprdows
 .\build.ps1
 .\install.ps1
 ```
+
+To remove it, use Settings → Apps → Installed apps → Hyprdows (your settings are kept).
 
 The engine lives in the tray. Open the settings from the Start menu or by double-clicking the tray icon.
 
@@ -105,13 +115,16 @@ The engine lives in the tray. Open the settings from the Start menu or by double
 | `Win + Shift + 1` – `9` | Move the active window to desktop N and follow it |
 | `Win + \`` | Toggle to the last desktop |
 | `Win + Shift + P` | Pin / unpin the window on all desktops |
+| `Win + Shift + X` | Mark the focused window as the scratchpad (again: clear it) |
+| `Win + Shift + \`` | Bring the scratchpad window here, or minimize it |
+| `Win` + mouse wheel | Previous / next desktop |
 | `Win + Shift + ←` / `→` | Previous / next desktop |
 
 All are rebindable (Shortcuts page) and replace the taskbar's Win+number launcher while the engine runs; turn the engine off from Overview or the tray to get it back. Full list of settings: [docs/CONFIG.md](docs/CONFIG.md).
 
 ## How it works
 
-An opaque overlay shows the old desktop, the desktop is switched instantly underneath, the new one is captured about 10 ms later, and a strip of `[old, intermediates, new]` is slid through the overlay along one bezier curve. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+An opaque overlay (kept ready and merely hidden from view between switches, so it never flashes) shows the old desktop, the desktop is switched instantly underneath, and a strip of `[old, intermediates, new]` is slid through along one bezier curve while the new desktop updates live. A second key press mid-slide continues from the picture on screen. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Troubleshooting
 
@@ -125,8 +138,10 @@ Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (Genera
 
 - Tested on Windows 11 Insider build 26300 with one 1920×1080 monitor. The animation currently draws on the primary monitor only; HDR displays fall back to Windows' native animation. Other builds and multi-monitor setups are untested.
 - The virtual desktop COM interfaces are **undocumented** and can change between Windows builds; if one does, the engine reports it in `engine.log`.
-- Desktops you pass over show their last snapshot (frozen), and a desktop you have never visited shows the destination instead.
-- Elevated windows can't be moved or pinned from a non-elevated process.
+- Desktops you pass over show their last snapshot (frozen); one that Hyprdows has never seen is left out of the slide.
+- While an app running as administrator has focus, Windows does not deliver hotkeys to Hyprdows, and such windows can't be moved or pinned.
+- App rules apply to windows opened after Hyprdows started, once per window.
+- The setup check cannot see other programs' keyboard hooks, only registered hotkeys and known apps.
 - Engine ≈ 50 MB RAM; the settings app ≈ 170 MB while open.
 
 ## FAQ

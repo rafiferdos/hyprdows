@@ -20,7 +20,7 @@ public sealed class OverviewPage : Page
         _bar.ActionButton = new Button { Content = "Start engine" };
         ((Button)_bar.ActionButton).Click += (_, _) => EngineClient.TryStartEngine();
 
-        Content = Ui.Page("Overview", "Overview", "Your desktops at a glance. Click one to jump there.", b =>
+        Content = Ui.Page("Overview", "", "", b =>
         {
             b.Children.Add(_bar);
             b.Children.Add(_err);

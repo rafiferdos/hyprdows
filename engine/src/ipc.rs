@@ -94,7 +94,7 @@ fn client(file: File) {
             // developer-only: writes a screenshot, so it is not in release builds and never takes a client-supplied path
             #[cfg(debug_assertions)]
             "dump_frame" => worker::send(Cmd::DumpFrame(crate::config::dir().join("frame.bmp").to_string_lossy().into_owned())),
-            "conflicts" => { let c = crate::conflicts::scan(&crate::config::Config::load().shortcuts); let _ = writeln!(reader.get_mut(), "{}", serde_json::json!({"conflicts": c})); }
+            "conflicts" => { let cfg = crate::config::Config::load(); let c = crate::conflicts::scan(&cfg.shortcuts, cfg.desktops); let _ = writeln!(reader.get_mut(), "{}", serde_json::json!({"conflicts": c})); }
             "quit" => std::process::exit(0),
             _ => {}
         }

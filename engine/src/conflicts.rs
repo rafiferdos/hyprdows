@@ -68,9 +68,11 @@ pub fn check(shortcuts: &[Shortcut], processes: &[String], monitors: i32, taken:
     let mut out: Vec<(String, Conflict)> = vec![]; // grouped by (owner, kind of action)
     for s in shortcuts {
         let Some((mods, vk)) = parse_keys(&s.keys) else { continue }; // disabled
+        // Windows registers these even with a single monitor, where they do nothing: not a conflict worth asking about
+        let idle_arrows = monitors <= 1 && mods == MOD_WIN | MOD_SHIFT && matches!(vk, 0x25 | 0x27);
         let found = processes.iter().find_map(|p| app_use(p, mods, vk)).map(|(o, d)| (o.to_string(), d.to_string()))
             .or_else(|| windows_use(mods, vk, monitors).map(|d| ("Windows".to_string(), d.to_string())))
-            .or_else(|| taken(mods, vk).then(|| ("Another program".to_string(), "Already registered as a global shortcut".to_string())));
+            .or_else(|| (!idle_arrows && taken(mods, vk)).then(|| ("Windows or another program".to_string(), "Already registered as a global shortcut".to_string())));
         let Some((owner, detail)) = found else { continue };
         let kind = s.action.split(':').next().unwrap_or("");
         let alt = if (0x31..=0x39).contains(&vk) && kind != "" {
@@ -127,8 +129,10 @@ fn probe(mods: u8, vk: u32) -> bool {
     }
 }
 
-pub fn scan(shortcuts: &[Shortcut]) -> Vec<Conflict> {
-    check(shortcuts, &running_processes(), unsafe { GetSystemMetrics(SM_CMONITORS) }, &probe)
+pub fn scan(shortcuts: &[Shortcut], desktops: u32) -> Vec<Conflict> {
+    // bindings above the desktop count are inactive: nothing to ask about
+    let active: Vec<Shortcut> = shortcuts.iter().filter(|s| s.action.split(':').nth(1).and_then(|n| n.parse::<u32>().ok()).map_or(true, |n| n <= desktops)).cloned().collect();
+    check(&active, &running_processes(), unsafe { GetSystemMetrics(SM_CMONITORS) }, &probe)
 }
 
 #[cfg(test)]
@@ -158,6 +162,8 @@ mod tests {
     }
     #[test] fn unknown_owner_is_reported_from_the_probe() {
         let s = vec![Shortcut { action: "pin".into(), keys: "Win+Shift+P".into() }];
-        assert_eq!(check(&s, &[], 1, &|_, v| v == 0x50)[0].owner, "Another program");
+        assert_eq!(check(&s, &[], 1, &|_, v| v == 0x50)[0].owner, "Windows or another program");
+        let arrows = vec![Shortcut { action: "prev".into(), keys: "Win+Shift+Left".into() }];
+        assert!(check(&arrows, &[], 1, &|_, _| true).is_empty());
     }
 }

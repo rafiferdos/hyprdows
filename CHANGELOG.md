@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
+**Slide-through animation, fixed**
+- No more black flash or old picture at the start: the overlay stays ready and is only cloaked between switches.
+- Motion starts at once (the new desktop updates live as it slides) instead of waiting for a capture.
+- Pressing another number mid-slide continues from the picture on screen; a Win press no longer cuts the slide short; a backlog of presses collapses to the last one.
+- Never-seen desktops are left out instead of shown as a copy of the destination; snapshots refresh on every Win press; resolution changes rebuild the animator.
+
+**New**
+- First-run setup check for conflicting shortcuts, with free alternatives.
+- Desktop popup, Win + mouse wheel, app rules, scratchpad.
+- Gradient tabs and page headers; shortcuts can be turned off.
+- `Install.cmd`, uninstaller and Settings > Apps entry; Windows version check.
+
+**Reliability**
+- Idle CPU down about 7x. Only one settings window. Raising the desktop count adds the missing hotkeys. An unreadable `config.json` is kept as `config.json.bad`. Clicking the current desktop card no longer jumps back.
 - **Security:** the engine's pipes are now restricted to the current user (plus SYSTEM/Administrators) and reject remote clients. The developer-only `dump_frame` command (which wrote a screenshot to a client-supplied path) is no longer in release builds, and in debug builds writes only to `frame.bmp` in the config folder.
 
 ## 2.0.2

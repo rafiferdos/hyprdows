@@ -72,7 +72,7 @@ public sealed class ShortcutsPage : Page
     {
         Content = Ui.Page("Shortcuts", "Shortcuts", "Every hotkey is rebindable. Hyprdows only claims the exact combos below, so other tools' shortcuts keep working.", b =>
         {
-            b.Children.Add(Ui.Card("", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P and Win+Shift+←/→.", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "")));
+            b.Children.Add(Ui.Card("", "Restore default shortcuts", "Win+1…9, Win+Shift+1…9, Win+`, Win+Shift+P, Win+Shift+←/→ and the scratchpad keys (Win+Shift+X, Win+Shift+`).", Ui.Btn("Restore", () => { AppState.Cfg.Shortcuts = Config.DefaultShortcuts(AppState.Cfg.Desktops); AppState.Save(); App.Main!.Show(new ShortcutsPage()); }, "")));
             static string GroupOf(Shortcut s) => s.Action.Split(':')[0] switch { "goto" => "Switch desktop", "move" => "Move window", _ => "Other" };
             foreach (var group in new[] { "Switch desktop", "Move window", "Other" })
             {
