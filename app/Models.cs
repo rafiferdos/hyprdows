@@ -21,6 +21,14 @@ public class SoundCfg
     public bool Ticks { get; set; } = true;
     public bool Pan { get; set; } = true;
 }
+public class OverviewCfg
+{
+    public string Layout { get; set; } = "orbit";
+    public string Animation { get; set; } = "zoom";
+    public int DurationMs { get; set; } = 420;
+    public string Curve { get; set; } = "hyprland";
+    public bool Live { get; set; } = true;
+}
 public class Shortcut
 {
     public string Action { get; set; } = "";
@@ -29,6 +37,9 @@ public class Shortcut
 public class Config
 {
     public bool EngineEnabled { get; set; } = true;
+    /// "windows" or "hyprland": every app stays on the taskbar, which stands still, and Win+Tab opens the overview
+    public string WorkspaceStyle { get; set; } = "windows";
+    public OverviewCfg Overview { get; set; } = new();
     public int Desktops { get; set; } = 9;
     public bool BackAndForth { get; set; } = true;
     public bool SmartFocus { get; set; } = true;
@@ -60,6 +71,7 @@ public class Config
         v.Add(new() { Action = "next", Keys = "Win+Shift+Right" });
         v.Add(new() { Action = "scratch", Keys = "Win+Shift+Grave" });
         v.Add(new() { Action = "scratch_set", Keys = "Win+Shift+X" });
+        v.Add(new() { Action = "overview", Keys = "Win+Tab" });
         return v;
     }
 
@@ -67,6 +79,19 @@ public class Config
     public static void FillShortcuts(List<Shortcut> v, int n)
     {
         foreach (var d in DefaultShortcuts(n)) if (!v.Any(s => s.Action == d.Action)) v.Add(d);
+    }
+}
+
+/// The one choice between switching like Windows and switching like Hyprland.
+public static class WorkspaceStyles
+{
+    public static bool Hyprland => AppState.Cfg.WorkspaceStyle == "hyprland";
+    public static void Set(string style)
+    {
+        var c = AppState.Cfg; c.WorkspaceStyle = style;
+        // the plain slide has a counterpart where only the windows move; any other transition was picked on purpose and stays
+        c.Animation.Style = (Hyprland, c.Animation.Style) switch { (true, "slide") => "glide", (true, "slidevert") => "glidevert", (false, "glide") => "slide", (false, "glidevert") => "slidevert", _ => c.Animation.Style };
+        AppState.Save();
     }
 }
 

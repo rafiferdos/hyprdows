@@ -83,6 +83,8 @@ pub struct Worker {
     /// the command channel, also read by the overview while it is open
     rx: Option<Receiver<Cmd>>,
     pub last_overview: crate::overview::Report,
+    /// pictures being collected for the first opening of the overview
+    prime: Option<crate::overview::Prime>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -199,7 +201,7 @@ impl Worker {
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default(), rx: None, last_overview: Default::default() }).map(|mut w: Worker| { w.apply_settings(); w })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default(), rx: None, last_overview: Default::default(), prime: None }).map(|mut w: Worker| { w.apply_settings(); w })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -229,6 +231,7 @@ impl Worker {
             }
             self.flush_deferred();
             self.flush_retries();
+            self.prime_tick();
         }
     }
 
@@ -409,12 +412,19 @@ impl Worker {
             a.still = self.cfg.hyprland(); a.prepare(&self.cfg.animation.style);
             if self.cfg.hyprland() {
                 a.wall.refresh(&a.dev);
-                if a.paint.is_none() { a.paint = crate::scene::Painter::new(&a.dev, &a.ctx, a.w, a.h).map_err(|e| crate::config::log(&format!("overview unavailable: {e}"))).ok(); }
+                let first = a.paint.is_none();
+                if first { a.paint = crate::scene::Painter::new(&a.dev, &a.ctx, a.w, a.h).map_err(|e| crate::config::log(&format!("overview unavailable: {e}"))).ok(); }
+                if first && a.paint.is_some() { self.prime = crate::overview::Prime::begin(a, &self.vd); }
             }
         }
     }
 
+    pub fn prime_tick(&mut self) {
+        if let (Some(p), Some(a)) = (self.prime.as_mut(), self.anim.as_mut()) { a.wall.poll(&a.dev, &a.ctx); if p.tick(a) { self.prime = None; } }
+    }
+
     pub fn overview(&mut self) -> Result<(), String> {
+        self.prime = None;
         self.vd.wait_native();
         if self.anim.as_ref().is_none_or(|a| a.outdated()) { self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); self.apply_settings(); }
         let Some(mut anim) = self.anim.take() else { crate::input::task_view(); return Ok(()) };

@@ -18,8 +18,11 @@ public sealed class SetupPage : Page
     {
         _done = Ui.Btn("Apply and finish", Apply, "\uE73E", true);
         _done.IsEnabled = false;
-        Content = Ui.Page("Setup check", "Shortcuts that already mean something on this PC, and what Hyprdows should do about each.", b =>
+        Content = Ui.Page("Setup", "Choose how workspaces should work, then what to do about shortcuts that already mean something on this PC.", b =>
         {
+            b.Children.Add(Ui.Section("How workspaces work"));
+            b.Children.Add(new StylePicker(async () => await Scan())); // Hyprland style takes one more shortcut
+            b.Children.Add(Ui.Section("Shortcuts"));
             b.Children.Add(_list);
             b.Children.Add(Ui.Card("\uE946", "What this can't see", "Windows does not let one app list another app's keyboard hooks. Also, Windows never delivers hotkeys to Hyprdows while an app running as administrator has focus."));
             b.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { _done, Ui.Btn("Skip for now", Finish) } });
@@ -86,6 +89,6 @@ public sealed class SetupPage : Page
     {
         AppState.Cfg.Onboarded = true;
         AppState.Save();
-        App.Main!.Show(new OverviewPage());
+        App.Main!.Show(new HomePage());
     }
 }

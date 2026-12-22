@@ -386,7 +386,7 @@ impl Animator {
         let glide = st_.id.starts_with("glide");
         let mut windows: Vec<Vec<[f32; 4]>> = if glide { ids.iter().map(|i| self.windows.get(i).cloned().unwrap_or_default()).collect() } else { vec![] };
         if glide && resumed { windows[0] = std::mem::take(&mut self.shown); }
-        let still = if self.still && st_.id != "curtain" && !glide { taskbar(self.w, self.h) } else { None };
+        let still = if glide || self.still && st_.id != "curtain" { taskbar(self.w, self.h) } else { None };
         let k = (strip.len() - 1) as f32;
         let motion = Motion::new(cfg, k);
         let total_ms = cfg.duration_ms as f32 * (1.0 + cfg.distance_scale * (k - 1.0));

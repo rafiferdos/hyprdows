@@ -10,7 +10,7 @@ public sealed class GeneralPage : Page
         Content = Ui.Page("General", "Startup, appearance and about.", b =>
         {
             b.Children.Add(new Columns(
-                Ui.Card("\uE73E", "Setup check", "Find shortcuts that already mean something on this PC.", Ui.Btn("Run", () => App.Main!.Show(new SetupPage()), "\uE73E")),
+                Ui.Card("\uE73E", "Setup", "Choose the workspace style again, and find shortcuts that already mean something on this PC.", Ui.Btn("Run", () => App.Main!.Show(new SetupPage()), "\uE73E")),
                 Ui.Card("\uE7E8", "Start with Windows", "Runs the engine in the background at sign-in.", Ui.Toggle(c.Autostart, v => { c.Autostart = v; AppState.Save(); })),
                 Ui.Card("\uE790", "Theme", "Follow Windows or force light / dark.", Ui.Combo(["Use system setting", "Light", "Dark"], c.Theme switch { "light" => 1, "dark" => 2, _ => 0 }, i =>
                 {

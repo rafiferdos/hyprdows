@@ -122,19 +122,32 @@ out = os.path.join(root, "app", "Assets", "clips"); os.makedirs(out, exist_ok=Tr
 with tempfile.TemporaryDirectory() as t:
     for i in range(3):
         im = desktop(i); im.save(os.path.join(out, f"{i + 1}.jpg"), quality=90)
-        open(os.path.join(t, f"{i + 1}.bgra"), "wb").write(im.convert("RGBA").tobytes("raw", "BGRA"))
-    subprocess.run([os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe"), "--render-clips", t, t, str(W), str(H), str(FRAMES)], check=True)
+        raw(os.path.join(t, f"{i + 1}.bgra"), im)
+    for i in range(4): raw(os.path.join(t, f"s{i}.bgra"), shared(i - 1 if i else None))
+    json.dump([[[x, y, x + w, y + h] for x, y, w, h in p] for p in PLACES], open(os.path.join(t, "windows.json"), "w"))
+    subprocess.run([ENGINE, "--render-clips", t, t, str(W), str(H), str(FRAMES)], check=True)
     rows = []
     for f in sorted(os.listdir(t)):
         name = f[:-5]
-        if name in "123": continue
-        raw = open(os.path.join(t, f), "rb").read(); n = W * H * 4
-        fr = [Image.frombytes("RGBA", (W, H), raw[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(FRAMES)]
+        if name in ("1", "2", "3", "s0", "s1", "s2", "s3") or not f.endswith(".bgra"): continue
+        px = open(os.path.join(t, f), "rb").read(); n = W * H * 4
+        fr = [Image.frombytes("RGBA", (W, H), px[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(FRAMES)]
         strip = Image.new("RGB", (W * COLS, H * -(-FRAMES // COLS)))
         for k, im in enumerate(fr): strip.paste(im, (k % COLS * W, k // COLS * H))
         strip.save(os.path.join(out, name + ".jpg"), quality=80, optimize=True)
         fr[int(FRAMES * STILL.get(name, 0.42))].save(os.path.join(out, name + ".still.jpg"), quality=88)
         rows.append((name, [fr[k] for k in (0, 12, 22, 32, 42, 56)]))
+    # the overview: drawn large and made smaller, so its outlines survive
+    with tempfile.TemporaryDirectory() as o:
+        w, h = W * 3, H * 3; overview(o, w, h, hills(w, h)); subprocess.run([ENGINE, "--render-overview", o, o, str(w), str(h), str(FRAMES)], check=True)
+        for f in sorted(f for f in os.listdir(o) if f.startswith(("ov-", "still-orbit", "still-grid"))):
+            px = open(os.path.join(o, f), "rb").read(); n = w * h * 4
+            fr = [Image.frombytes("RGBA", (w, h), px[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB").resize((W, H), Image.LANCZOS) for k in range(len(px) // n)]
+            if len(fr) == 1: fr[0].save(os.path.join(out, f"ov-{f[6:-5]}.still.jpg"), quality=90); continue
+            strip = Image.new("RGB", (W * COLS, H * -(-FRAMES // COLS)))
+            for k, im in enumerate(fr): strip.paste(im, (k % COLS * W, k // COLS * H))
+            strip.save(os.path.join(out, f[:-5] + ".jpg"), quality=80, optimize=True); fr[FRAMES * 45 // 100].save(os.path.join(out, f[:-5] + ".still.jpg"), quality=88)
+            rows.append((f[:-5], [fr[k] for k in (0, 12, 22, 32, 42, 56)]))
     if "--sheet" in sys.argv:
         sheet = Image.new("RGB", (W * 6, (H + 4) * len(rows)))
         for y, (name, ims) in enumerate(rows):

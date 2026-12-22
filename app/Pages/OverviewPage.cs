@@ -2,76 +2,72 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 namespace Hyprdows;
 
+/// Settings of the overview: every workspace and window at a glance.
 public sealed class OverviewPage : Page
 {
-    readonly TextBlock _big = new(), _name = new(), _of = new(), _stats = new();
-    readonly Wrap _strip = new() { Gap = 10 };
-    readonly InfoBar _bar = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Title = "Engine isn't running", Message = "Hotkeys and animations are off until it starts." };
-    readonly InfoBar _err = new() { IsClosable = false, Severity = InfoBarSeverity.Error, Title = "Hyprdows hit a problem" };
-    readonly List<Button> _cards = new();
-    int _built = -1;
+    static OverviewCfg O => AppState.Cfg.Overview;
+    static readonly (string Id, string Name, string Desc)[] Layouts =
+    [
+        ("orbit", "Orbit", "The current workspace large in the middle, the others around it."),
+        ("grid", "Grid", "All workspaces in the same size, side by side."),
+    ];
+    // each comes with the curve and speed it looks best with
+    static readonly (string Id, string Name, string Desc, string Curve, int Ms)[] Openings =
+    [
+        ("zoom", "Zoom", "The camera moves back until every workspace is in view.", "hyprland", 420),
+        ("cascade", "Cascade", "Your screen shrinks into its tile, the others arrive one after another.", "hyprland", 560),
+        ("float", "Float", "The overview rises softly over your screen.", "hyprland", 340),
+        ("fade", "Fade", "A quiet dissolve. The calmest one.", "smooth", 240),
+    ];
+    Slider _ms = null!; ComboBox _curve = null!; bool _setting;
 
     public OverviewPage()
     {
-        var c = AppState.Cfg;
-        _bar.ActionButton = new Button { Content = "Start engine" };
-        ((Button)_bar.ActionButton).Click += (_, _) => EngineClient.TryStartEngine();
-
-        Content = Ui.Page("Overview", "Where you are, and the settings you reach for most.", b =>
+        Content = Ui.Page("Overview", "Every workspace and window at a glance: click one to go there, or drag a window to another workspace.", b =>
         {
-            b.Children.Add(_bar);
-            b.Children.Add(_err);
-            _big.Style = Ui.Themed("AccentText"); _big.FontSize = 64; _big.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; _big.VerticalAlignment = VerticalAlignment.Center;
-            _name.FontSize = 20; _name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; _name.TextWrapping = TextWrapping.Wrap;
-            _of.Style = _stats.Style = Ui.Themed("SecondaryText"); _stats.FontSize = 12; _stats.TextWrapping = TextWrapping.Wrap;
-            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { _name, _of, _stats } };
-            var now = new Grid { ColumnSpacing = 24, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { _big, words } };
-            Grid.SetColumn(words, 1);
-            b.Children.Add(new Border { Style = Ui.Themed("Panel"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(24, 12, 24, 14), Child = now });
+            var off = new InfoBar { IsClosable = false, IsOpen = !WorkspaceStyles.Hyprland, Severity = InfoBarSeverity.Informational, Title = "Win+Tab still opens Windows' Task View", Message = "The overview belongs to Hyprland style.", ActionButton = new Button { Content = "Turn on Hyprland style" } };
+            ((Button)off.ActionButton).Click += (_, _) => { WorkspaceStyles.Set("hyprland"); off.IsOpen = false; };
+            b.Children.Add(off);
+            b.Children.Add(new Wrap(Ui.Btn("Open the overview", () => { AppState.FlushNow(); AppState.Engine.Send(new { cmd = "overview" }); }, "\uE7C4", true)));
 
-            b.Children.Add(Ui.Section("Desktops"));
-            b.Children.Add(_strip);
-            b.Children.Add(Ui.Section("Quick settings"));
-            b.Children.Add(new Columns(
-                Ui.Card("\uE7E8", "Engine", "Hotkeys, animations and sounds. Turn off to hand Win+number back to Windows.", Ui.Toggle(c.EngineEnabled, v => { c.EngineEnabled = v; AppState.Save(); })),
-                Ui.Card("\uE7F8", "Animation", "How desktops switch.", Ui.Combo(["Hyprdows (drawn by the GPU)", "Windows native", "Off (instant)"], c.Animation.Mode switch { "native" => 1, "off" => 2, _ => 0 }, i => { c.Animation.Mode = i switch { 1 => "native", 2 => "off", _ => "hyprdows" }; AppState.Save(); }, 260)),
-                Ui.Card("\uE767", "Sound pack", "Switch sounds.", Ui.Combo([.. SoundPage.All.Select(p => p.name)], Array.FindIndex(SoundPage.All, p => p.id == c.Sound.Pack), i => { c.Sound.Pack = SoundPage.All[i].id; AppState.Save(); }, 260)),
-                Ui.Card("\uE7F8", "Preview the animation", "Switches to the next desktop with your current animation, then back.", Ui.Btn("Preview switch", () => AppState.Engine.Send(new { cmd = "preview" }), "\uE8AB", true)),
-                Ui.Card("\uE767", "Test the sound", "Plays the selected pack once (tick, then landing). Nothing switches.", Ui.Btn("Play sound", () => AppState.Engine.Send(new { cmd = "play_sound", pack = c.Sound.Pack }), "\uE768"))));
-        });
-        Loaded += (_, _) => { AppState.Engine.Changed += Refresh; Refresh(); };
-        Unloaded += (_, _) => AppState.Engine.Changed -= Refresh;
-    }
+            b.Children.Add(Ui.Section("Layout"));
+            var layouts = Ui.Tiles(Layouts.Select(l => { var clip = new Clip(300) { Width = 300 }; clip.Loaded += (_, _) => clip.Still("ov-" + l.Id); return Ui.Tile(clip, l.Name, l.Desc, l.Id, () => { }, () => { }); }));
+            layouts.SelectedIndex = Math.Max(0, Array.FindIndex(Layouts, l => l.Id == O.Layout));
+            layouts.SelectionChanged += (_, _) => { if (layouts.SelectedIndex >= 0) { O.Layout = Layouts[layouts.SelectedIndex].Id; AppState.Save(); } };
+            b.Children.Add(layouts);
 
-    void Refresh()
-    {
-        var st = AppState.Status;
-        _bar.IsOpen = !AppState.Engine.Connected;
-        var problem = st == null ? "" : !string.IsNullOrEmpty(st.LastError) ? st.LastError : !string.IsNullOrEmpty(st.AudioError) ? "Sound: " + st.AudioError : !st.HookInstalled ? "The keyboard hook is not installed. Hyprdows is trying to restore it." : "";
-        _err.Message = problem; _err.IsOpen = problem.Length > 0;
-        if (st == null) { _big.Text = "\u2013"; _name.Text = "Engine offline"; _of.Text = ""; _stats.Text = ""; return; }
-        _big.Text = (st.Idx + 1).ToString();
-        var nm = st.Idx < st.Names.Length ? st.Names[st.Idx] : "";
-        _name.Text = string.IsNullOrWhiteSpace(nm) ? $"Desktop {st.Idx + 1}" : nm;
-        _of.Text = $"{st.Idx + 1} of {st.Count} desktops";
-        _stats.Text = $"{(st.Paused ? "paused \u00b7 " : "")}{(st.EngineEnabled ? "" : "engine off \u00b7 ")}animator {(st.Animator ? "on" : "off")} \u00b7 audio {(st.Audio ? "on" : "off")} \u00b7 keys {(st.HookInstalled ? "ok" : "down")}" + (st.HookReinstalls > 0 ? $" ({st.HookReinstalls} recoveries)" : "") + (st.Fps > 0 ? $" \u00b7 last switch {st.Fps:0} fps" : "");
-        if (_built != st.Count)
-        {
-            _built = st.Count; _strip.Children.Clear(); _cards.Clear();
-            for (int i = 0; i < st.Count; i++)
+            b.Children.Add(Ui.Section("Opening and closing"));
+            var openings = Ui.Tiles(Openings.Select(o =>
             {
-                int n = i + 1;
-                var card = new Button { Width = 96, Height = 60, CornerRadius = new CornerRadius(8) };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card, $"Go to desktop {n}");
-                card.Click += (_, _) => AppState.Engine.Send(new { cmd = "goto", n });
-                _cards.Add(card); _strip.Children.Add(card);
-            }
-        }
-        for (int i = 0; i < _cards.Count; i++)
-        {
-            bool cur = i == st.Idx; var card = _cards[i];
-            card.Style = Ui.Themed(cur ? "AccentButtonStyle" : "DefaultButtonStyle");
-            card.Content = new TextBlock { Text = (i + 1).ToString(), FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-        }
+                var clip = new Clip(216) { Width = 216 }; clip.Loaded += (_, _) => clip.Still("ov-" + o.Id); var c = Presets.Curve(o.Curve)!;
+                return Ui.Tile(clip, o.Name, o.Desc, o.Id, () => clip.Play("ov-" + o.Id, Presets.Motion(c.At, 1), 1, o.Ms, true), () => clip.Still("ov-" + o.Id));
+            }));
+            openings.SelectedIndex = Math.Max(0, Array.FindIndex(Openings, o => o.Id == O.Animation));
+            openings.SelectionChanged += (_, _) =>
+            {
+                if (openings.SelectedIndex < 0) return;
+                var o = Openings[openings.SelectedIndex]; (O.Animation, O.Curve, O.DurationMs) = (o.Id, o.Curve, o.Ms); AppState.Save();
+                _setting = true; _ms.Value = o.Ms; _curve.SelectedIndex = Array.FindIndex(Presets.Curves, c => c.Id == o.Curve); _setting = false;
+            };
+            b.Children.Add(openings);
+
+            b.Children.Add(Ui.Section("Settings"));
+            _curve = Ui.Combo([.. Presets.Curves.Select(c => c.Name)], Array.FindIndex(Presets.Curves, c => c.Id == O.Curve), i => { if (_setting) return; O.Curve = Presets.Curves[i].Id; AppState.Save(); });
+            b.Children.Add(new Columns(
+                Ui.Card("\uE916", "Duration", "How long it takes to open.", Ui.Slider(80, 1200, O.DurationMs, 10, v => $"{v:0} ms", v => { if (_setting) return; O.DurationMs = (int)v; AppState.Save(); }, out _ms)),
+                Ui.Card("\uE9D2", "Curve", "How the speed changes on the way. The Animation page shows them all.", _curve),
+                Ui.Card("\uE714", "Live windows", "Videos and other windows keep moving in the overview. Off: one picture of each, which is easier on a weak PC.", Ui.Toggle(O.Live, v => { O.Live = v; AppState.Save(); }))));
+
+            b.Children.Add(Ui.Section("Keys while it is open"));
+            b.Children.Add(new Columns(
+                Key("Left+Right", "Previous or next workspace", "The mouse wheel does the same. In the grid, Up and Down work too."),
+                Key("1", "Go to workspace 1", "Up to 9. Win+1 works as well."),
+                Key("Enter", "Go to the selected workspace", "Or to the marked window."),
+                Key("Tab", "Mark the next window", "On the selected workspace."),
+                Key("A", "Just type", "Finds a window by its title or program and marks it."),
+                Key("Esc", "Close", "First clears what you typed.")));
+        });
     }
+
+    static SettingCard Key(string keys, string title, string desc) => Ui.Card("\uE765", title, desc, Ui.Keys(keys));
 }

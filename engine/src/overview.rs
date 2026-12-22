@@ -80,7 +80,7 @@ fn windows(vd: &Vd, ids: &[GUID], cur: usize, w: f32, h: f32) -> Vec<Win> {
 }
 
 /// App icons, loaded in the background: the first time takes a moment.
-fn load_icons(keys: Vec<String>) -> Receiver<(String, Option<(u32, u32, Vec<u32>)>)> {
+fn load_icons(keys: Vec<String>) -> Icons {
     let (tx, rx) = channel();
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -98,6 +98,35 @@ fn load_icons(keys: Vec<String>) -> Receiver<(String, Option<(u32, u32, Vec<u32>
         }
     });
     rx
+}
+
+/// Collects pictures and icons ahead of the first opening, a little at a time, so that one is as smooth as the later ones.
+pub struct Prime { from: Instant, starting: live::Starting, lives: Vec<Live>, icons: Icons }
+impl Prime {
+    pub fn begin(a: &mut Animator, vd: &Vd) -> Option<Prime> {
+        let ids = vd.ids().ok()?; let here = vd.current_id().ok()?; let cur = ids.iter().position(|i| *i == here)?;
+        let wins = windows(vd, &ids, cur, a.w as f32, a.h as f32);
+        // the graphics driver prepares the shaders when they are used for the first time
+        if let Some(mut p) = a.paint.take() {
+            if !a.overlay_up() { let mut sc = Scene::new(a.w as f32, a.h as f32, 1.0, "orbit", "zoom", AnimCfg::default(), vec![String::new(); 2], 0); if let Some(w) = &a.wall.tex { let _ = p.backdrop(w); } sc.time(0.5); let v = a.view.clone(); p.draw(&v, &sc); }
+            a.paint = Some(p);
+        }
+        let mut keys: Vec<String> = wins.iter().map(|w| w.icon.clone()).filter(|k| !k.is_empty()).collect(); keys.sort(); keys.dedup();
+        Some(Prime { from: Instant::now(), starting: live::start(&a.dev, wins.iter().filter(|w| !w.small).map(|w| w.hwnd).collect()).ok()?, lives: vec![], icons: load_icons(keys) })
+    }
+    /// True when done.
+    pub fn tick(&mut self, a: &mut Animator) -> bool {
+        while let Some(l) = self.starting.next() { self.lives.push(l); }
+        for l in &mut self.lives { if l.tex.is_none() && l.poll(&a.dev, &a.ctx, 0) { if let Some(t) = l.tex.as_ref().and_then(|t| crate::fx::half(&a.dev, &a.ctx, t).ok()) { a.pictures.insert(l.hwnd, t); } } }
+        if let Some(p) = a.paint.as_mut() { take_icons(&self.icons, p); }
+        if self.from.elapsed().as_millis() < 1500 { return false; }
+        live::stop(std::mem::take(&mut self.lives)); true
+    }
+}
+
+type Icons = Receiver<(String, Option<(u32, u32, Vec<u32>)>)>;
+fn take_icons(icons: &Icons, paint: &mut Painter) -> bool {
+    let mut any = false; while let Ok((k, px)) = icons.try_recv() { let t = px.and_then(|(w, h, v)| paint.upload(w, h, &v).ok()); paint.icons.insert(k, t); any = true; } any
 }
 
 /// Show the overview until something is chosen. Returns commands that came in meanwhile and still have to be carried out.
@@ -151,7 +180,7 @@ fn open(a: &mut Animator, env: &mut Env) -> std::result::Result<(Vec<Cmd>, Repor
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, ids: &[GUID], order: &[isize], icons: &Receiver<(String, Option<(u32, u32, Vec<u32>)>)>, lives: &mut HashMap<isize, Live>, before: HWND, t0: Instant, rep: &mut Report, later: &mut Vec<Cmd>) -> std::result::Result<(), String> {
+fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, ids: &[GUID], order: &[isize], icons: &Icons, lives: &mut HashMap<isize, Live>, before: HWND, t0: Instant, rep: &mut Report, later: &mut Vec<Cmd>) -> std::result::Result<(), String> {
     let o = env.cfg.overview.clone(); let period = crate::anim::refresh_ms(); let view = a.view.clone(); let now_live = |w: &Live| w.tex.clone();
     let mut last = Instant::now(); let mut clock = 0.0f32; let mut started = Instant::now(); let mut total = o.duration_ms as f32;
     let (mut frames, mut dirty, mut check, mut every) = (0u32, true, Instant::now(), 33u128);
@@ -237,7 +266,7 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
             let Some(l) = lives.get_mut(&sc.wins[i].hwnd) else { continue };
             if l.poll(&a.dev, &a.ctx, every) { budget -= 1; dirty = true; rep.live_frames += 1; sc.wins[i].pic = now_live(l); }
         }
-        while let Ok((k, px)) = icons.try_recv() { let t = px.and_then(|(w, h, v)| paint.upload(w, h, &v).ok()); paint.icons.insert(k, t); dirty = true; }
+        dirty |= take_icons(icons, paint);
 
         if !(dirty || moving) {
             last = now; unsafe { MsgWaitForMultipleObjects(None, false, 8, QS_ALLINPUT); } continue;
@@ -256,8 +285,10 @@ fn stage(a: &mut Animator, env: &mut Env, paint: &mut Painter, sc: &mut Scene, i
             if frames > 2 { let g = if sc.phase == Phase::Closing { &mut rep.close_gap } else { &mut rep.open_gap }; *g = g.max(gap); }
             if clock >= total {
                 if sc.phase == Phase::Opening { sc.phase = Phase::Open; sc.time(1.0); starting.push(live::start(&a.dev, order.iter().copied().filter(|h| !missing.contains(h)).collect()).map_err(|e| e.to_string())?); sc.snap = Some(sc.snap.take().ok_or("no picture")?); dirty = true;
-                    // a GPU that is busy with this already gets fewer live pictures
-                    if paint.timer.take(&a.ctx).is_some_and(|m| m > period * 0.38) { every = 120; }
+                    // a GPU that needs half of every refresh for this alone gets fewer live pictures, and no shadows if it goes on
+                    let ms = paint.timer.take(&a.ctx).unwrap_or(0.0);
+                    paint.slow = if ms > period * 0.5 { (paint.slow + 1).min(2) } else if paint.slow >= 2 { 2 } else { 0 };
+                    if paint.slow > 0 { every = 150; crate::config::log(&format!("overview: {ms:.1} ms per frame is much for this GPU, fewer live pictures{}", if paint.slow >= 2 { ", no shadows" } else { "" })); }
                 } else { break; }
             }
             clock += if started.elapsed().as_millis() < 100 { gap.min(period * 1.25) } else { gap };

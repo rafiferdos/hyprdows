@@ -287,6 +287,7 @@ fn bench_overview(n: usize, animation: String, layout: String) -> i32 {
     let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.workspace_style = "hyprland".into();
     if !animation.is_empty() { cfg.overview.animation = animation; } if !layout.is_empty() { cfg.overview.layout = layout; }
     let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } };
+    for _ in 0..20 { w.prime_tick(); std::thread::sleep(std::time::Duration::from_millis(100)); } // as after the start of the engine
     let start = w.vd.current().unwrap(); let other = if start == 0 { 1 } else { start - 1 };
     let (out, _) = on_screen(&mut w, 2 + n as u64 * 3, |w| for i in 0..n {
         w.handle(Cmd::Warm); std::thread::sleep(std::time::Duration::from_millis(80));

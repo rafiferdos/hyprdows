@@ -5,7 +5,6 @@ namespace Hyprdows;
 
 public sealed class AnimationPage : Page
 {
-    static readonly bool Motion = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     readonly Clip _stage = new(400);
     readonly TextBlock _info = new() { Style = Ui.Themed("SecondaryText"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
     readonly List<GridView> _styles = [];
@@ -31,7 +30,7 @@ public sealed class AnimationPage : Page
             foreach (var group in Presets.Styles.GroupBy(s => s.Group))
             {
                 b.Children.Add(Ui.Section($"{group.Key} transitions"));
-                var view = Tiles(group.Select(StyleTile));
+                var view = Ui.Tiles(group.Select(StyleTile));
                 view.SelectionChanged += (_, e) => { if (!_setting && e.AddedItems.Count > 0) Pick((StylePreset)((FrameworkElement)e.AddedItems[0]).Tag); };
                 _styles.Add(view); b.Children.Add(view);
             }
@@ -39,7 +38,7 @@ public sealed class AnimationPage : Page
             b.Children.Add(Ui.Section("Curve"));
             b.Children.Add(new Wrap(new TextBlock { Text = "How the speed changes on the way. Each preset brings its own duration, and every plot below covers the same 0.9 seconds. Point at one to see it move.", TextWrapping = TextWrapping.Wrap, Style = Ui.Themed("SecondaryText") }));
             b.Children.Add(new Wrap(_note));
-            _curves = Tiles(Presets.Curves.Select(CurveItem));
+            _curves = Ui.Tiles(Presets.Curves.Select(CurveItem));
             _curves.SelectionChanged += (_, e) => { if (!_setting && e.AddedItems.Count > 0) Pick((CurvePreset)((FrameworkElement)e.AddedItems[0]).Tag); };
             b.Children.Add(_curves);
             _editor = new BezierEditor();
@@ -55,7 +54,7 @@ public sealed class AnimationPage : Page
             b.Children.Add(new Columns(
                 Ui.Card("\uE7F8", "Mode", "Windows native uses the built-in animation, one step per desktop. On a PC without a working graphics driver, Hyprdows uses it by itself.", _mode),
                 Ui.Card("\uE916", "Duration", "For one desktop.", Ui.Slider(80, 1500, A.DurationMs, 10, v => $"{v:0} ms", v => { if (_setting) return; A.DurationMs = (int)v; AppState.Save(); Changed(); }, out _duration)),
-                Ui.Card("\uE8B4", "Pass through the desktops in between", "1 \u2192 3 flies past 2. For Slide, Slide up, Card deck and Cube; the others always go straight there.", _pass),
+                Ui.Card("\uE8B4", "Pass through the desktops in between", "1 \u2192 3 flies past 2. For the slides, the glides, Card deck and Cube; the others always go straight there.", _pass),
                 Ui.Card("\uE9E9", "Extra time per desktop passed", "Longer jumps take a little longer so the fly-by stays readable.", Ui.Slider(0, 1, A.DistanceScale, 0.05, v => $"+{v * 100:0}%", v => { A.DistanceScale = (float)v; AppState.Save(); if (!_setting) Changed(); }, out _dist))));
         });
         Loaded += (_, _) => Changed();
@@ -64,37 +63,18 @@ public sealed class AnimationPage : Page
     // the engine reads the config from disk: write a change made a moment ago first. The small preview pauses, both would share the GPU.
     Button OnScreen() => Ui.Btn("Preview on screen", () => { _stage.Rest(); AppState.FlushNow(); AppState.Engine.Send(new { cmd = "preview" }); }, "\uE768", true);
 
-    static GridView Tiles(IEnumerable<FrameworkElement> items)
-    {
-        var v = new GridView { SelectionMode = ListViewSelectionMode.Single, Margin = new Thickness(-4, 0, 0, 0), ItemContainerStyle = Ui.Themed("TopTile") };
-        ScrollViewer.SetVerticalScrollMode(v, ScrollMode.Disabled); ScrollViewer.SetVerticalScrollBarVisibility(v, ScrollBarVisibility.Hidden);
-        foreach (var i in items) v.Items.Add(i);
-        return v;
-    }
-
-    static StackPanel Tile(FrameworkElement picture, string name, string desc, object tag, Action enter, Action leave)
-    {
-        var p = new StackPanel { Width = picture.Width, Spacing = 2, Padding = new Thickness(0, 0, 0, 6), Tag = tag, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = {
-            picture,
-            new TextBlock { Text = name, Margin = new Thickness(6, 4, 6, 0), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
-            new TextBlock { Text = desc, Margin = new Thickness(6, 0, 6, 0), FontSize = 12, TextWrapping = TextWrapping.Wrap, Style = Ui.Themed("SecondaryText") } } };
-        AutomationProperties.SetName(p, $"{name}. {desc}");
-        if (Motion) { p.PointerEntered += (_, _) => enter(); p.PointerExited += (_, _) => leave(); }
-        return p;
-    }
-
     static FrameworkElement StyleTile(StylePreset s)
     {
         var clip = new Clip(216) { Width = 216 }; clip.Loaded += (_, _) => clip.Still(s.Id);
         var c = Presets.Curve(s.Curve)!; int k = s.Pass ? 2 : 1;
         // as it comes: with the curve and duration it is made for
-        return Tile(clip, s.Name, s.Desc, s, () => clip.Play(s.Id, Presets.Motion(c.At, k), k, s.Ms * (s.Pass ? 1.35 : 1), true), () => clip.Still(s.Id));
+        return Ui.Tile(clip, s.Name, s.Desc, s, () => clip.Play(s.Id, Presets.Motion(c.At, k), k, s.Ms * (s.Pass ? 1.35 : 1), true), () => clip.Still(s.Id));
     }
 
     static FrameworkElement CurveItem(CurvePreset c)
     {
         var t = new CurveTile(c) { Width = 148 };
-        return Tile(t, $"{c.Name} \u00b7 {c.Ms} ms", c.Desc, c, t.Play, t.Stop);
+        return Ui.Tile(t, $"{c.Name} \u00b7 {c.Ms} ms", c.Desc, c, t.Play, t.Stop);
     }
 
     void Pick(StylePreset s)
@@ -108,7 +88,7 @@ public sealed class AnimationPage : Page
     {
         var s = Presets.Style(A.Style);
         // the bigger effects need some time to be seen at all
-        (A.Curve, A.DurationMs) = (c.Id, s.Id is "slide" or "slidevert" ? c.Ms : Math.Max(c.Ms, s.Ms * 6 / 10));
+        (A.Curve, A.DurationMs) = (c.Id, s.Id is "slide" or "slidevert" or "glide" or "glidevert" ? c.Ms : Math.Max(c.Ms, s.Ms * 6 / 10));
         A.Bezier = c.Bezier ?? A.Bezier;
         AppState.Save(); Changed();
     }

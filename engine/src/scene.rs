@@ -304,6 +304,10 @@ pub struct Painter {
     blurred: Option<Tex>,
     pub timer: Timer,
     pub look: Look,
+    /// openings in a row that were too much for the GPU; from the second on without shadows
+    pub slow: u32,
+    /// HYPRDOWS_FX_REPEAT, see fx.rs
+    repeat: u32,
 }
 
 const HLSL: &str = include_str!("overview.hlsl");
@@ -343,7 +347,7 @@ impl Painter {
             b.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable: true.into(), SrcBlend: D3D11_BLEND_SRC_ALPHA, DestBlend: D3D11_BLEND_INV_SRC_ALPHA, BlendOp: D3D11_BLEND_OP_ADD, SrcBlendAlpha: D3D11_BLEND_ONE, DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA, BlendOpAlpha: D3D11_BLEND_OP_ADD, RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8 };
             dev.CreateBlendState(&b, Some(&mut blend)).map_err(err)?;
             Ok(Painter { dev: dev.clone(), ctx: ctx.clone(), vs: vs.ok_or("vs")?, ps: ps.ok_or("ps")?, vs_full: vf.ok_or("vs")?, ps_blur: pb.ok_or("ps")?, cb: cb.ok_or("cb")?, smp: smp.ok_or("sampler")?, blend: blend.ok_or("blend")?, w: w as f32, h: h as f32,
-                texts: HashMap::new(), icons: HashMap::new(), blurred: None, timer: Timer::new(dev)?, look: Look { light: false, accent: [0.3, 0.6, 1.0] } })
+                texts: HashMap::new(), icons: HashMap::new(), blurred: None, timer: Timer::new(dev)?, look: Look { light: false, accent: [0.3, 0.6, 1.0] }, slow: 0, repeat: std::env::var("HYPRDOWS_FX_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1) })
         }
     }
 
@@ -394,12 +398,12 @@ impl Painter {
         unsafe {
             self.ctx.UpdateSubresource(&self.cb, 0, None, &q as *const _ as *const _, 0, 0);
             self.ctx.PSSetShaderResources(0, Some(&[t.map(|t| t.srv.clone())]));
-            self.ctx.Draw(4, 0);
+            for _ in 0..self.repeat { self.ctx.Draw(4, 0); }
         }
     }
     fn fill(&self, rect: Rect, radius: f32, c: [f32; 3], alpha: f32, clip: Option<(Rect, f32)>) { let b = self.blank(); let (cr, r) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect, radius, tint: [c[0], c[1], c[2], 1.0], alpha, clip: cr, clip_radius: r, ..b }); }
     fn ring(&self, rect: Rect, radius: f32, bw: f32, c: [f32; 3], alpha: f32, clip: Option<(Rect, f32)>) { let b = self.blank(); let (cr, r) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect, radius, bw, border: [c[0], c[1], c[2], 1.0], alpha, clip: cr, clip_radius: r, kind: 4.0, ..b }); }
-    fn shadow(&self, r: Rect, radius: f32, soft: f32, alpha: f32, clip: Option<(Rect, f32)>) { let b = self.blank(); let (cr, cl) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect: [r[0], r[1] + soft * 0.25, r[2], r[3]], radius, soft, tint: [0.0, 0.0, 0.0, 1.0], alpha, clip: cr, clip_radius: cl, kind: 2.0, ..b }); }
+    fn shadow(&self, r: Rect, radius: f32, soft: f32, alpha: f32, clip: Option<(Rect, f32)>) { if self.slow >= 2 { return; } let b = self.blank(); let (cr, cl) = clip.unwrap_or((b.clip, 0.0)); self.put(None, Quad { rect: [r[0], r[1] + soft * 0.25, r[2], r[3]], radius, soft, tint: [0.0, 0.0, 0.0, 1.0], alpha, clip: cr, clip_radius: cl, kind: 2.0, ..b }); }
     /// Text centred on x, with its middle at y. Returns its width.
     fn write(&mut self, s: &str, x: f32, y: f32, px: f32, weight: i32, c: [f32; 3], alpha: f32) -> f32 {
         let Some((t, w, h)) = self.label(s, px, weight) else { return 0.0 };

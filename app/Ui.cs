@@ -11,7 +11,7 @@ public static class Ui
     /// The sidebar, in order. Each tab has its own icon colour: a deeper one on light backgrounds, a brighter one on dark.
     public static readonly (string Tab, string Glyph, uint Light, uint Dark)[] Tabs =
     {
-        ("Overview", "\uE80F", 0x3B5BDB, 0x91A7FF), ("Shortcuts", "\uE765", 0xC2410C, 0xFFA94D), ("Animation", "\uE768", 0x0F766E, 0x38D9A9),
+        ("Home", "\uE80F", 0x3B5BDB, 0x91A7FF), ("Overview", "\uE7C4", 0x6D28D9, 0xB197FC), ("Shortcuts", "\uE765", 0xC2410C, 0xFFA94D), ("Animation", "\uE768", 0x0F766E, 0x38D9A9),
         ("Sound", "\uE767", 0xA21CAF, 0xE599F7), ("Desktops", "\uE7F4", 0x0369A1, 0x74C0FC), ("Behavior", "\uE9E9", 0xBE123C, 0xFF8787),
         ("Rules", "\uE71D", 0x3F6212, 0xA9E34B), ("Author", "\uEB51", 0xDB2777, 0xFF8AC4), ("General", "\uE713", 0x475569, 0xCED4DA),
     };
@@ -91,6 +91,28 @@ public static class Ui
             row.Children.Add(new Border { Style = Themed("Keycap"), Child = new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center } });
         }
         return row;
+    }
+
+    static readonly bool Motion = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+
+    /// Pictures to choose from.
+    public static GridView Tiles(IEnumerable<FrameworkElement> items)
+    {
+        var v = new GridView { SelectionMode = ListViewSelectionMode.Single, Margin = new Thickness(-4, 0, 0, 0), ItemContainerStyle = Themed("TopTile") };
+        ScrollViewer.SetVerticalScrollMode(v, ScrollMode.Disabled); ScrollViewer.SetVerticalScrollBarVisibility(v, ScrollBarVisibility.Hidden);
+        foreach (var i in items) v.Items.Add(i);
+        return v;
+    }
+
+    public static StackPanel Tile(FrameworkElement picture, string name, string desc, object tag, Action enter, Action leave)
+    {
+        var p = new StackPanel { Width = picture.Width, Spacing = 2, Padding = new Thickness(0, 0, 0, 6), Tag = tag, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = {
+            picture,
+            new TextBlock { Text = name, Margin = new Thickness(6, 4, 6, 0), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
+            new TextBlock { Text = desc, Margin = new Thickness(6, 0, 6, 0), FontSize = 12, TextWrapping = TextWrapping.Wrap, Style = Themed("SecondaryText") } } };
+        AutomationProperties.SetName(p, $"{name}. {desc}");
+        if (Motion) { p.PointerEntered += (_, _) => enter(); p.PointerExited += (_, _) => leave(); }
+        return p;
     }
 
     public static SettingCard Card(string glyph, string title, string desc, UIElement? content = null, MiniDesktops? art = null)

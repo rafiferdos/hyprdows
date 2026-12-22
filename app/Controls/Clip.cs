@@ -44,7 +44,7 @@ public sealed class Clip : UserControl
     /// pos: time 0..1 -> desktops travelled 0..k
     public void Play(string style, Func<double, double> pos, int k, double ms, bool loop = false)
     {
-        (_style, _pos, _k, _ms, _loop, _vertical) = (style, pos, k, ms, loop, style == "slidevert"); _past = Presets.Style(style).Past;
+        (_style, _pos, _k, _ms, _loop, _vertical) = (style, pos, k, ms, loop, style == "slidevert"); _past = Presets.Styles.FirstOrDefault(s => s.Id == style)?.Past ?? false;
         if (style is "slide" or "slidevert")
         {
             _film.Visibility = Visibility.Collapsed;

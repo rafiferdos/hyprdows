@@ -1,7 +1,7 @@
 [
-  {"id": "slide", "name": "Slide", "group": "Minimal", "desc": "Desktops side by side, like Hyprland. 1 to 3 flies past 2.", "pass": true, "curve": "hyprland", "ms": 320, "past": true},
+  {"id": "slide", "name": "Slide", "group": "Minimal", "desc": "Whole desktops side by side. 1 to 3 flies past 2.", "pass": true, "curve": "hyprland", "ms": 320, "past": true},
   {"id": "slidevert", "name": "Slide up", "group": "Minimal", "desc": "The same slide, stacked vertically.", "pass": true, "curve": "hyprland", "ms": 320, "past": true},
-  {"id": "glide", "name": "Windows glide", "group": "Minimal", "desc": "The wallpaper and taskbar stand still, only the windows move, as in Hyprland.", "pass": true, "curve": "hyprland", "ms": 340, "past": true},
+  {"id": "glide", "name": "Windows glide", "group": "Minimal", "desc": "Wallpaper and taskbar stand still, as in Hyprland.", "pass": true, "curve": "hyprland", "ms": 340, "past": true},
   {"id": "glidevert", "name": "Windows glide up", "group": "Minimal", "desc": "Only the windows move, stacked vertically, as in niri.", "pass": true, "curve": "hyprland", "ms": 340, "past": true},
   {"id": "fade", "name": "Fade", "group": "Minimal", "desc": "One desktop dissolves into the next. The calmest one.", "pass": false, "curve": "smooth", "ms": 260, "past": false},
   {"id": "slidefade", "name": "Slide and fade", "group": "Minimal", "desc": "A short nudge sideways while the next desktop fades in.", "pass": false, "curve": "hyprland", "ms": 300, "past": true},
