@@ -78,6 +78,9 @@ public static class Ui
         timer.Start();
     }
 
+    /// A style from App.xaml: its colours follow the element's theme.
+    public static Style Themed(string key) => (Style)Application.Current.Resources[key];
+
     public static TextBlock Section(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(2, 14, 0, 2) };
 
     public static SettingCard Card(string glyph, string title, string desc, UIElement? content = null)
@@ -106,7 +109,7 @@ public static class Ui
     public static StackPanel Slider(double min, double max, double v, double step, Func<double, string> fmt, Action<double> on, out Slider slider)
     {
         var s = new Slider { Minimum = min, Maximum = max, Value = v, StepFrequency = step, Width = 230, VerticalAlignment = VerticalAlignment.Center };
-        var t = new TextBlock { Text = fmt(v), Width = 64, TextAlignment = Microsoft.UI.Xaml.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        var t = new TextBlock { Text = fmt(v), Width = 64, TextAlignment = Microsoft.UI.Xaml.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Style = Themed("SecondaryText") };
         s.ValueChanged += (_, e) => { t.Text = fmt(e.NewValue); on(e.NewValue); };
         slider = s;
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { s, t } };

@@ -33,6 +33,19 @@
           </Setter.Value>
         </Setter>
       </Style>
+      <!-- colours set from code go through these: Application.Current.Resources follows the Windows theme, not the one picked in the app -->
+      <Style x:Key="SecondaryText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+      <Style x:Key="CautionText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}"/></Style>
+      <Style x:Key="DeskNum" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>
+      <Style x:Key="DeskNumCurrent" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/></Style>
+      <Style x:Key="Panel" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/></Style>
+      <Style x:Key="PanelCurrent" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/></Style>
+      <Style x:Key="KeyBox" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/></Style>
+      <Style x:Key="CurveLine" TargetType="Path"><Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>
+      <Style x:Key="HandleLine" TargetType="Line"><Setter Property="Stroke" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+      <Style x:Key="GuideLine" TargetType="Line"><Setter Property="Stroke" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/></Style>
+      <Style x:Key="GuideFrame" TargetType="Rectangle"><Setter Property="Stroke" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/></Style>
+      <Style x:Key="Handle" TargetType="Ellipse"><Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="Fill" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

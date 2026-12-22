@@ -22,17 +22,15 @@ public sealed class BezierEditor : UserControl
 
     public BezierEditor()
     {
-        var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        var fg = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        _curve.Stroke = accent; _l1.Stroke = fg; _l2.Stroke = fg;
-        foreach (var h in new[] { _h1, _h2 }) { h.Stroke = accent; h.Fill = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"]; h.PointerPressed += OnDown; }
+        _curve.Style = Ui.Themed("CurveLine"); _l1.Style = _l2.Style = Ui.Themed("HandleLine");
+        foreach (var h in new[] { _h1, _h2 }) { h.Style = Ui.Themed("Handle"); h.PointerPressed += OnDown; }
         // plot frame + unit guides
-        _cv.Children.Add(new Rectangle { Width = Size, Height = Size, Stroke = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"], StrokeThickness = 1 }.At(Pad, Top));
-        _cv.Children.Add(new Line { X1 = Pad, Y1 = Top + Size, X2 = Pad + Size, Y2 = Top, Stroke = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"], StrokeThickness = 1, StrokeDashArray = [2, 4] });
+        _cv.Children.Add(new Rectangle { Width = Size, Height = Size, Style = Ui.Themed("GuideFrame"), StrokeThickness = 1 }.At(Pad, Top));
+        _cv.Children.Add(new Line { X1 = Pad, Y1 = Top + Size, X2 = Pad + Size, Y2 = Top, Style = Ui.Themed("GuideLine"), StrokeThickness = 1, StrokeDashArray = [2, 4] });
         _cv.Children.Add(_l1); _cv.Children.Add(_l2); _cv.Children.Add(_curve); _cv.Children.Add(_h1); _cv.Children.Add(_h2);
         _cv.Background = new SolidColorBrush(Colors.Transparent);
         _cv.PointerMoved += OnMove; _cv.PointerReleased += (_, e) => { _drag = -1; _cv.ReleasePointerCaptures(); };
-        Content = new Border { CornerRadius = new CornerRadius(10), Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1), Child = _cv, Width = W, Height = H };
+        Content = new Border { CornerRadius = new CornerRadius(10), Style = Ui.Themed("Panel"), BorderThickness = new Thickness(1), Child = _cv, Width = W, Height = H };
         Redraw();
     }
 

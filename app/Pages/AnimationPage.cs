@@ -26,7 +26,7 @@ public sealed class AnimationPage : Page
 {
     const double TileW = 220, TileH = 124;
     readonly Canvas _strip = new();
-    readonly TextBlock _info = new() { Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+    readonly TextBlock _info = new() { Style = Ui.Themed("SecondaryText") };
     readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
     BezierEditor _editor = null!;
     Slider _dist = null!;
@@ -53,7 +53,7 @@ public sealed class AnimationPage : Page
                 var vv = v; presets.Children.Add(Ui.Btn(name, () => { a.Bezier = (float[])vv.Clone(); _editor.Set(vv); AppState.Save(); UpdateInfo(); }));
                 ((Button)presets.Children[^1]).MinWidth = 130;
             }
-            var screen = new Border { Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Child = _strip, Background = new SolidColorBrush(Colors.Black) };
+            var screen = new Border { Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Style = Ui.Themed("Panel"), Child = _strip, Background = new SolidColorBrush(Colors.Black) };
             screen.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, TileW, TileH) };
             var colors = new[] { (0xFF3B5BDB, 0xFF5C7CFA), (0xFF8E3CD6, 0xFFB26CF0), (0xFF0CA678, 0xFF38D9A9), (0xFFE8590C, 0xFFFF922B) };
             for (int i = 0; i < 4; i++)

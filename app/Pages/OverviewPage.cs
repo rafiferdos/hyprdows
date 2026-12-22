@@ -93,9 +93,8 @@ public sealed class OverviewPage : Page
             bool cur = i == st.Idx; var card = _cards[i];
             card.Scale = cur ? new Vector3(1.1f, 1.1f, 1f) : Vector3.One;
             card.Opacity = cur ? 1 : 0.75;
-            card.Background = (Brush)Application.Current.Resources[cur ? "AccentFillColorDefaultBrush" : "CardBackgroundFillColorDefaultBrush"];
-            card.BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
-            ((TextBlock)card.Tag).Foreground = (Brush)Application.Current.Resources[cur ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"];
+            card.Style = Ui.Themed(cur ? "PanelCurrent" : "Panel");
+            ((TextBlock)card.Tag).Style = Ui.Themed(cur ? "DeskNumCurrent" : "DeskNum");
         }
     }
 }

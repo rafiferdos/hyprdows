@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Picking Light or Dark in the app (different from Windows) no longer leaves white text on white: desktop cards, hints, the curve editor and dialogs now follow the chosen theme.
+
 ## 2.1.0
 **Slide-through animation, fixed**
 - No more black flash or old picture at the start: the overlay stays ready and is only cloaked between switches.

@@ -48,16 +48,16 @@ public sealed class ShortcutsPage : Page
         ToggleButton T(string n) => new ToggleButton { Content = n, IsChecked = mods.Contains(n, StringComparer.OrdinalIgnoreCase), MinWidth = 72 };
         var tw = T("Win"); var ts = T("Shift"); var tc = T("Ctrl"); var ta = T("Alt");
         var keyText = new TextBlock { Text = key ?? "Press a key", FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
-        var warn = new TextBlock { Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"], TextWrapping = TextWrapping.Wrap };
+        var warn = new TextBlock { Style = Ui.Themed("CautionText"), TextWrapping = TextWrapping.Wrap };
         string Build() => string.Join("+", new[] { tw.IsChecked == true ? "Win" : null, tc.IsChecked == true ? "Ctrl" : null, ta.IsChecked == true ? "Alt" : null, ts.IsChecked == true ? "Shift" : null, key }.Where(x => x != null));
         void Update() { warn.Text = Warn(s, Build()) ?? ""; }
         foreach (var t in new[] { tw, ts, tc, ta }) { t.Checked += (_, _) => Update(); t.Unchecked += (_, _) => Update(); }
         var panel = new StackPanel { Spacing = 14, Width = 380, Children = {
-            new TextBlock { Text = "Choose modifiers, then press the main key.", Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] },
+            new TextBlock { Text = "Choose modifiers, then press the main key.", Style = Ui.Themed("SecondaryText") },
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Children = { tw, ts, tc, ta } },
-            new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"], Child = keyText },
+            new Border { Padding = new Thickness(0, 16, 0, 16), CornerRadius = new CornerRadius(8), Style = Ui.Themed("KeyBox"), Child = keyText },
             warn } };
-        var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", SecondaryButtonText = "Turn off", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = key != null, DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot };
+        var dlg = new ContentDialog { Title = Friendly(s.Action), Content = panel, PrimaryButtonText = "Save", SecondaryButtonText = "Turn off", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = key != null, DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
         dlg.PreviewKeyDown += (_, e) =>
         {
             var n = KeyName(e.Key); if (n == null) return;

@@ -18,7 +18,7 @@ public sealed class GeneralPage : Page
             b.Children.Add(Ui.Card("", "Config folder", AppState.Dir, Ui.Btn("Open", () => { try { Directory.CreateDirectory(AppState.Dir); System.Diagnostics.Process.Start("explorer.exe", AppState.Dir); } catch { } }, "")));
             b.Children.Add(Ui.Card("", "Reset to defaults", "Restores every Hyprdows setting. Your theme is kept.", Ui.Btn("Reset", async () =>
             {
-                var d = new ContentDialog { Title = "Reset all settings?", Content = "This restores shortcuts, animation, sound and behavior to their defaults.", PrimaryButtonText = "Reset", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot };
+                var d = new ContentDialog { Title = "Reset all settings?", Content = "This restores shortcuts, animation, sound and behavior to their defaults.", PrimaryButtonText = "Reset", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
                 if (await d.ShowAsync() == ContentDialogResult.Primary) { AppState.Reset(); App.Main!.Show(new GeneralPage()); }
             }, "")));
             b.Children.Add(Ui.Section("Diagnostics"));
