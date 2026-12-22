@@ -84,12 +84,12 @@ pub fn installed() -> bool { HOOK.load(Ordering::SeqCst) != 0 }
 
 pub fn load_bindings(c: &Config) {
     let mut v = vec![];
-    for s in &c.shortcuts {
+    for s in c.active_shortcuts() {
         let Some((mods, vk)) = config::parse_keys(&s.keys) else { continue };
         let a = s.action.as_str();
         let n = a.split(':').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
         let cmd = match a.split(':').next().unwrap_or("") {
-            "goto" if n < c.desktops as usize => Cmd::Goto(n), "move" if n < c.desktops as usize => Cmd::Move(n),
+            "goto" => Cmd::Goto(n), "move" => Cmd::Move(n), "overview" => Cmd::Overview,
             "last" => Cmd::Last, "pin" => Cmd::Pin, "scratch" => Cmd::Scratch, "scratch_set" => Cmd::ScratchSet, "next" => Cmd::Next, "prev" => Cmd::Prev, _ => continue,
         };
         v.push(Binding { mods, vk, cmd });
@@ -102,6 +102,13 @@ fn mask_start() {
     if MASKED.swap(true, Ordering::SeqCst) { return; }
     let k = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
     unsafe { SendInput(&[k(KEYBD_EVENT_FLAGS(0)), k(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32); }
+}
+
+/// Press Win+Tab for the user: Windows' own overview, when ours is not possible.
+pub fn task_view() {
+    let k = |vk, f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), dwFlags: f, dwExtraInfo: MAGIC, ..Default::default() } } };
+    let up = KEYEVENTF_KEYUP; let none = KEYBD_EVENT_FLAGS(0);
+    unsafe { SendInput(&[k(0x5B, none), k(0x09, none), k(0x09, up), k(0x5B, up)], std::mem::size_of::<INPUT>() as i32); }
 }
 
 fn is_modifier(vk: u32) -> bool { matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5) }

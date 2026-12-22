@@ -40,8 +40,25 @@ impl Default for SoundCfg {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct OverviewCfg {
+    /// "orbit" (the current workspace large in the middle) or "grid"
+    pub layout: String,
+    /// "zoom", "cascade", "float" or "fade"
+    pub animation: String,
+    pub duration_ms: u32,
+    /// preset from presets/curves.json
+    pub curve: String,
+    /// windows keep moving in the overview; false = one picture of each
+    pub live: bool,
+}
+impl Default for OverviewCfg {
+    fn default() -> Self { Self { layout: "orbit".into(), animation: "zoom".into(), duration_ms: 420, curve: "hyprland".into(), live: true } }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Shortcut {
-    /// goto:N | move:N | last | pin | next | prev
+    /// goto:N | move:N | last | pin | next | prev | scratch | scratch_set | overview
     pub action: String,
     /// e.g. "Win+Shift+3"
     pub keys: String,
@@ -51,6 +68,9 @@ pub struct Shortcut {
 #[serde(default)]
 pub struct Config {
     pub engine_enabled: bool,
+    /// "windows" (as Windows does it) or "hyprland" (every app stays on the taskbar, which stands still; own overview)
+    pub workspace_style: String,
+    pub overview: OverviewCfg,
     pub desktops: u32,
     pub back_and_forth: bool,
     pub smart_focus: bool,
@@ -85,6 +105,7 @@ pub fn default_shortcuts(n: u32) -> Vec<Shortcut> {
     v.push(Shortcut { action: "next".into(), keys: "Win+Shift+Right".into() });
     v.push(Shortcut { action: "scratch".into(), keys: "Win+Shift+Grave".into() });
     v.push(Shortcut { action: "scratch_set".into(), keys: "Win+Shift+X".into() });
+    v.push(Shortcut { action: "overview".into(), keys: "Win+Tab".into() }); // only bound in Hyprland style
     v
 }
 
@@ -104,7 +125,7 @@ pub fn rule_for(rules: &HashMap<String, u32>, exe: &str) -> Option<usize> {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            engine_enabled: true, desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
+            engine_enabled: true, workspace_style: "windows".into(), overview: OverviewCfg::default(), desktops: 9, back_and_forth: true, smart_focus: true, follow_on_move: true,
             create_on_demand: true, skip_anim_fullscreen: true, autostart: true, onboarded: false, popup: false, wheel: true, rules: HashMap::new(),
             animation: AnimCfg::default(), sound: SoundCfg::default(),
             shortcuts: default_shortcuts(9), launch: HashMap::new(),
@@ -134,6 +155,11 @@ pub fn log(msg: &str) {
 pub fn path() -> PathBuf { dir().join("config.json") }
 
 impl Config {
+    pub fn hyprland(&self) -> bool { self.workspace_style == "hyprland" }
+    /// The shortcuts that are in use with the current settings.
+    pub fn active_shortcuts(&self) -> impl Iterator<Item = &Shortcut> {
+        self.shortcuts.iter().filter(|s| match s.action.split_once(':') { Some((_, n)) => n.parse::<u32>().is_ok_and(|n| n <= self.desktops), None => s.action != "overview" || self.hyprland() })
+    }
     pub fn load() -> Config {
         let mut c = match std::fs::read_to_string(path()) {
             Ok(s) => serde_json::from_str(s.trim_start_matches('\u{feff}')).unwrap_or_else(|e| {
@@ -149,6 +175,7 @@ impl Config {
         };
         c.desktops = c.desktops.clamp(1, 9);
         c.animation.duration_ms = c.animation.duration_ms.clamp(40, 3000);
+        c.overview.duration_ms = c.overview.duration_ms.clamp(40, 3000);
         if c.animation.curve.is_empty() { c.animation.curve = crate::curves::preset_of(c.animation.bezier).into(); }
         c.sound.volume = c.sound.volume.clamp(0.0, 1.0);
         fill_shortcuts(&mut c.shortcuts, c.desktops);
@@ -229,6 +256,11 @@ mod tests {
         assert_eq!(v[0].keys, ""); assert_eq!(v[1].keys, "Win+F2");
         assert!(v.iter().any(|s| s.action == "move:3" && s.keys == "Win+Shift+3"));
         assert_eq!(parse_keys(""), None);
+    }
+    #[test] fn win_tab_stays_with_windows_until_hyprland_style_is_chosen() {
+        let mut c: Config = serde_json::from_str("{\"desktops\":4}").unwrap(); assert!(!c.hyprland()); // an update from 2.3
+        assert!(c.shortcuts.iter().any(|s| s.action == "overview")); assert!(!c.active_shortcuts().any(|s| s.action == "overview" || s.action == "goto:5"));
+        c.workspace_style = "hyprland".into(); assert!(c.active_shortcuts().any(|s| s.action == "overview"));
     }
     #[test] fn rules_match_the_exe_name() {
         let r = HashMap::from([("Slack.exe".to_string(), 4), ("bad.exe".to_string(), 12)]);

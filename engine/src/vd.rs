@@ -154,6 +154,21 @@ impl Vd {
         Ok(!was)
     }
 
+    /// False for windows that Alt+Tab and Task View leave out, such as the empty frame of a closed Store app.
+    pub fn in_switchers(&self, h: HWND) -> bool {
+        self.view(h).is_ok_and(|v| unsafe { let f: extern "system" fn(*mut c_void, *mut i32) -> i32 = std::mem::transmute(slot(v.0, 27)); let mut s = 0; f(v.0, &mut s) >= 0 && s != 0 })
+    }
+
+    /// The app a window belongs to, as the taskbar sees it (Store apps: "Family!App").
+    pub fn app_id(&self, h: HWND) -> Option<String> {
+        let v = self.view(h).ok()?;
+        unsafe {
+            let f: extern "system" fn(*mut c_void, *mut PWSTR) -> i32 = std::mem::transmute(slot(v.0, 17));
+            let mut p = PWSTR::null(); if f(v.0, &mut p) < 0 || p.is_null() { return None; }
+            let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as *const _)); s
+        }
+    }
+
     pub fn on_current(&self, h: HWND) -> bool { unsafe { self.vdm.IsWindowOnCurrentVirtualDesktop(h).map_or(false, |b| b.as_bool()) } }
     pub fn window_desktop(&self, h: HWND) -> Option<GUID> { unsafe { self.vdm.GetWindowDesktopId(h).ok() } }
 }

@@ -16,11 +16,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// `Goto` comes from a hotkey (pressing the current desktop bounces back), `Show` from the app (it never bounces).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp, Scratch, ScratchSet, Place(isize) }
+pub enum Cmd { Goto(usize), Show(usize), Move(usize), Last, Pin, Next, Prev, Reload, PlaySound(String), Preview, Warm, Quit, Rename(usize, String), DumpFrame(String), FocusApp, Scratch, ScratchSet, Place(isize), Overview }
 
 impl Cmd {
     /// Commands that change the desktop: only these interrupt a running slide.
-    fn is_switch(&self) -> bool { matches!(self, Cmd::Goto(_) | Cmd::Show(_) | Cmd::Move(_) | Cmd::Last | Cmd::Next | Cmd::Prev) }
+    pub fn is_switch(&self) -> bool { matches!(self, Cmd::Goto(_) | Cmd::Show(_) | Cmd::Move(_) | Cmd::Last | Cmd::Next | Cmd::Prev) }
 }
 
 /// Collapse a backlog: of several "go to N" in a row only the last matters, and a warm-up is pointless before a switch.
@@ -80,6 +80,9 @@ pub struct Worker {
     /// windows that never finished a switch: waited for once, then ignored
     /// shortcut: kept until restart, so a window that was only slow is no longer waited for either
     stuck: std::collections::HashSet<isize>,
+    /// the command channel, also read by the overview while it is open
+    rx: Option<Receiver<Cmd>>,
+    pub last_overview: crate::overview::Report,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -91,12 +94,12 @@ fn is_app_window(h: HWND) -> bool {
     }
 }
 
-fn class_name(h: HWND) -> String {
+pub fn class_name(h: HWND) -> String {
     let mut buf = [0u16; 64]; let n = unsafe { GetClassNameW(h, &mut buf) };
     String::from_utf16_lossy(&buf[..n as usize])
 }
 
-fn all_windows() -> Vec<HWND> {
+pub fn all_windows() -> Vec<HWND> {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> windows::core::BOOL { (*(l.0 as *mut Vec<HWND>)).push(h); windows::core::BOOL(1) }
     let mut v: Vec<HWND> = vec![];
     unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); }
@@ -105,14 +108,14 @@ fn all_windows() -> Vec<HWND> {
 
 fn app_windows_zorder() -> Vec<HWND> { all_windows().into_iter().filter(|&h| is_app_window(h)).collect() }
 
-fn cloak_bits(h: HWND) -> u32 {
+pub fn cloak_bits(h: HWND) -> u32 {
     let mut c = 0u32;
     unsafe { let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut u32 as *mut _, 4); }
     c
 }
 
 /// Windows a switch has to hide (on `from`) and reveal (on `to`). Taken before the switch.
-fn switch_watch(vd: &Vd, from: windows::core::GUID, to: windows::core::GUID, stuck: &std::collections::HashSet<isize>) -> (Vec<HWND>, Vec<HWND>) {
+pub fn switch_watch(vd: &Vd, from: windows::core::GUID, to: windows::core::GUID, stuck: &std::collections::HashSet<isize>) -> (Vec<HWND>, Vec<HWND>) {
     let (mut hide, mut show) = (vec![], vec![]);
     for h in all_windows() {
         unsafe { if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 { continue; } }
@@ -129,10 +132,12 @@ fn switch_watch(vd: &Vd, from: windows::core::GUID, to: windows::core::GUID, stu
 
 /// Explorer finishes a switch after `SwitchDesktop` returns: done once no old window is on screen and no new one is
 /// still cloaked by the shell (only the shell bit, apps may cloak their own windows for good).
-fn hidden(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || cloak_bits(h) != 0 } }
-fn shown(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || cloak_bits(h) & DWM_CLOAKED_SHELL == 0 } }
+pub fn hidden(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || cloak_bits(h) != 0 } }
+pub fn shown(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || cloak_bits(h) & DWM_CLOAKED_SHELL == 0 } }
 
-fn exe_name(h: HWND) -> String {
+fn exe_name(h: HWND) -> String { exe_path(h).rsplit('\\').next().unwrap_or("").to_string() }
+
+pub fn exe_path(h: HWND) -> String {
     unsafe {
         let mut pid = 0u32; GetWindowThreadProcessId(h, Some(&mut pid));
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
@@ -140,13 +145,32 @@ fn exe_name(h: HWND) -> String {
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
         let _ = CloseHandle(p);
         if !ok { return String::new(); }
-        String::from_utf16_lossy(&buf[..len as usize]).rsplit('\\').next().unwrap_or("").to_string()
+        String::from_utf16_lossy(&buf[..len as usize])
     }
 }
 
-fn title(h: HWND) -> String {
+pub fn title(h: HWND) -> String {
     let mut buf = [0u16; 128]; let n = unsafe { GetWindowTextW(h, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The visible part of a window (without its invisible resize border): left, top, right, bottom.
+pub fn frame_rect(h: HWND) -> Option<[f32; 4]> {
+    let mut r = RECT::default();
+    unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).ok()?; }
+    Some([r.left as f32, r.top as f32, r.right as f32, r.bottom as f32])
+}
+
+/// Where the windows of every desktop are, front to back. Windows shown on all desktops are left out: they do not travel.
+fn window_places(vd: &Vd) -> std::collections::HashMap<u128, Vec<[f32; 4]>> {
+    let mut m = std::collections::HashMap::<u128, Vec<_>>::new(); let ids = vd.ids().unwrap_or_default();
+    for h in all_windows() {
+        unsafe { if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 { continue; } }
+        if class_name(h) == "Windows.UI.Core.CoreWindow" { continue; }
+        let Some(d) = vd.window_desktop(h).filter(|d| ids.contains(d)) else { continue };
+        if let Some(r) = frame_rect(h).filter(|r| r[2] > r[0] && r[3] > r[1]) { m.entry(d.to_u128()).or_default().push(r); }
+    }
+    m
 }
 
 fn is_fullscreen() -> bool {
@@ -158,7 +182,7 @@ fn is_fullscreen() -> bool {
     }
 }
 
-fn activate(h: HWND) {
+pub fn activate(h: HWND) {
     unsafe {
         let fg = GetForegroundWindow(); let ft = GetWindowThreadProcessId(fg, None); let me = GetCurrentThreadId();
         let attach = ft != 0 && ft != me;
@@ -175,20 +199,22 @@ impl Worker {
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default() }).map(|mut w: Worker| { w.apply_settings(); w })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default(), rx: None, last_overview: Default::default() }).map(|mut w: Worker| { w.apply_settings(); w })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
     pub fn has_audio(&self) -> bool { self.audio.is_some() }
 
     pub fn run(mut self, rx: Receiver<Cmd>) {
+        self.rx = Some(rx);
         self.sync();
         loop {
             let wait = self.deferred.iter().map(|d| d.0).chain(self.retries.iter().map(|r| r.0)).map(|t| t.saturating_duration_since(Instant::now())).min().map_or(150, |d| d.as_millis().min(150) as u64).max(1);
-            match rx.recv_timeout(Duration::from_millis(wait)) {
+            let got = self.rx.as_ref().map_or(Err(std::sync::mpsc::RecvTimeoutError::Disconnected), |rx| rx.recv_timeout(Duration::from_millis(wait)));
+            match got {
                 Ok(c) => {
                     let mut batch = vec![c];
-                    batch.extend(rx.try_iter());
+                    if let Some(rx) = &self.rx { batch.extend(rx.try_iter()); }
                     let queued = batch.iter().filter(|c| c.is_switch()).count();
                     let batch = coalesce(batch);
                     SWITCHES.fetch_sub(queued - batch.iter().filter(|c| c.is_switch()).count(), Ordering::SeqCst);
@@ -250,7 +276,8 @@ impl Worker {
         // (a paused or disabled engine neither moves new windows nor touches the scratchpad)
         match c {
             // Win went down: grab the screen now, and remember it (Win+Tab and Ctrl+Win+arrows start here too)
-            Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); } } }
+            Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); if self.cfg.hyprland() || self.cfg.animation.style.starts_with("glide") { a.wall.refresh(&a.dev); } } } }
+            Cmd::Overview => self.overview()?,
             Cmd::Goto(n) => self.go(n)?,
             Cmd::Show(n) => self.go_inner(n, false)?,
             Cmd::FocusApp => self.focus_app(),
@@ -265,6 +292,7 @@ impl Worker {
             Cmd::Reload => {
                 self.cfg = Config::load();
                 self.apply_settings();
+                crate::taskbar::follow(self.cfg.hyprland());
                 crate::input::load_bindings(&self.cfg);
                 crate::set_autostart(self.cfg.autostart);
             }
@@ -336,6 +364,7 @@ impl Worker {
             let mids: Vec<u128> = (if dir > 0 { (from + 1..to).collect::<Vec<_>>() } else { (to + 1..from).rev().collect() }).iter().map(|&i| ids[i].to_u128()).collect();
             let mut audio = self.audio.take();
             let vd = &self.vd;
+            if self.cfg.animation.style.starts_with("glide") { anim.windows = window_places(vd); }
             let (hide, show) = switch_watch(vd, ids[from], ids[to], &self.stuck);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
                 &mut || vd.switch_instant(to).is_ok(), &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
@@ -376,7 +405,32 @@ impl Worker {
         // rules are about windows opened from now on, never about the ones already there
         if has && !HAS_RULES.load(Ordering::SeqCst) { self.seen.extend(all_windows().into_iter().map(|h| h.0 as isize)); }
         HAS_RULES.store(has, Ordering::SeqCst);
-        if let Some(a) = self.anim.as_mut() { a.prepare(&self.cfg.animation.style); }
+        if let Some(a) = self.anim.as_mut() {
+            a.still = self.cfg.hyprland(); a.prepare(&self.cfg.animation.style);
+            if self.cfg.hyprland() {
+                a.wall.refresh(&a.dev);
+                if a.paint.is_none() { a.paint = crate::scene::Painter::new(&a.dev, &a.ctx, a.w, a.h).map_err(|e| crate::config::log(&format!("overview unavailable: {e}"))).ok(); }
+            }
+        }
+    }
+
+    pub fn overview(&mut self) -> Result<(), String> {
+        self.vd.wait_native();
+        if self.anim.as_ref().is_none_or(|a| a.outdated()) { self.anim = Animator::new().map_err(|e| crate::config::log(&format!("animator unavailable: {e}"))).ok(); self.apply_settings(); }
+        let Some(mut anim) = self.anim.take() else { crate::input::task_view(); return Ok(()) };
+        let (mut audio, sound, desks) = (self.audio.take(), self.cfg.sound.clone(), self.vd.count().unwrap_or(1));
+        let mut env = crate::overview::Env { vd: &self.vd, cfg: &self.cfg, rx: self.rx.as_ref(), stuck: &self.stuck, sound: &mut |s| {
+            use crate::overview::Snd::*;
+            let ev = match s { Open(ms) if Audio::travels(&sound.pack) => AnimEvent::Start { ms, dir: 1 }, Open(_) | Drop => AnimEvent::Tick { step: 1, total: 2, dir: 1 }, Step(d) => AnimEvent::Tick { step: 1, total: 2, dir: d }, Close(d) => AnimEvent::Land { dir: d } };
+            Self::snd(&mut audio, &sound, &ev, 0, desks.saturating_sub(1));
+        } };
+        let r = crate::overview::run(&mut anim, &mut env);
+        self.anim = Some(anim); self.audio = audio;
+        match r {
+            Ok((later, rep)) => { self.last_overview = rep; self.sync(); for c in later { self.handle(c); } }
+            Err(e) => { crate::config::log(&format!("overview failed ({e}), opening Task View")); crate::input::task_view(); }
+        }
+        Ok(())
     }
 
     /// Send a new window to the desktop its program has a rule for, without following it.

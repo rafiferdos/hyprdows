@@ -129,9 +129,8 @@ fn probe(mods: u8, vk: u32) -> bool {
     }
 }
 
-pub fn scan(shortcuts: &[Shortcut], desktops: u32) -> Vec<Conflict> {
-    // bindings above the desktop count are inactive: nothing to ask about
-    let active: Vec<Shortcut> = shortcuts.iter().filter(|s| s.action.split(':').nth(1).and_then(|n| n.parse::<u32>().ok()).map_or(true, |n| n <= desktops)).cloned().collect();
+pub fn scan(cfg: &crate::config::Config) -> Vec<Conflict> {
+    let active: Vec<Shortcut> = cfg.active_shortcuts().cloned().collect();
     check(&active, &running_processes(), unsafe { GetSystemMetrics(SM_CMONITORS) }, &probe)
 }
 

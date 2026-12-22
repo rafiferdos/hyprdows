@@ -7,7 +7,11 @@ mod curves;
 mod fx;
 mod input;
 mod ipc;
+mod live;
 mod osd;
+mod overview;
+mod scene;
+mod taskbar;
 mod vd;
 mod worker;
 
@@ -200,6 +204,52 @@ fn selftest() -> i32 {
         let p = FindWindowW(w!("HyprdowsOsd"), None).unwrap_or_default();
         check("popup appears", !p.0.is_null() && IsWindowVisible(p).as_bool(), String::new());
     }
+    // the overview, over windows of our own only
+    unsafe {
+        use overview::Ev::*;
+        std::env::set_var("HYPRDOWS_OVERVIEW_ONLY", "hyprdows ov");
+        let pump = |ms: u64| { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < ms as u128 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(5)); } };
+        let mut c = Config::default(); c.sound.pack = "off".into(); c.workspace_style = "hyprland".into(); w.cfg = c; w.apply_settings();
+        let ids = w.vd.ids().unwrap(); let n = ids.len();
+        let wins: Vec<HWND> = (0..16).map(|i| CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), &HSTRING::from(format!("hyprdows ov {}", ["amber", "birch", "cedar", "dune"][i % 4])), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 80 + (i as i32 / 4) * 160, 80 + (i as i32 / 4) * 70, 900, 600, None, None, None, None).unwrap()).collect();
+        pump(300);
+        for (i, &h) in wins.iter().enumerate() { let _ = w.vd.move_window(h, (start + i % n) % n); }
+        let _ = ShowWindow(wins[12], SW_MINIMIZE); let _ = SetForegroundWindow(wins[0]); pump(500);
+        // events: ms after opening, what
+        let play = |w: &mut worker::Worker, ev: Vec<(u64, overview::Ev)>| {
+            w.handle(Cmd::Warm);
+            let t = std::thread::spawn(move || { let mut at = 0; while !overview::is_open() { std::thread::sleep(std::time::Duration::from_millis(1)); } for (ms, e) in ev { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; overview::post(e); } });
+            w.overview().unwrap(); let _ = t.join(); let r = w.last_overview; pump(250); r
+        };
+        let typed = |s: &str| s.chars().enumerate().map(|(i, c)| (900 + i as u64 * 60, Char(c))).collect::<Vec<_>>();
+        let front = GetForegroundWindow();
+        let r = play(&mut w, vec![(1200, Key(0x1B))]);
+        check("overview takes the keyboard", r.focused, String::new());
+        check("overview shows live windows", r.windows == 16 && r.pictures == 15, format!("{} windows, {} pictures (one is minimized)", r.windows, r.pictures));
+        check("Esc leaves everything as it was", w.vd.current().unwrap() == start && GetForegroundWindow() == front && r.clean && !w.overlay_up(), format!("same window in front: {}, clean: {}", GetForegroundWindow() == front, r.clean));
+        let to = (start + 2) % n; let digit = Char(char::from(b'1' + to as u8));
+        let r = play(&mut w, vec![(1200, digit)]);
+        check("a number goes to that workspace", w.vd.current().unwrap() == to && r.clean && !w.overlay_up(), String::new());
+        w.go_exact(start).unwrap(); let _ = SetForegroundWindow(wins[0]); pump(200);
+        // drag the front window from the middle to the next workspace
+        let p = scene::places("orbit", n, start); let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32);
+        let mut r0 = RECT::default(); let _ = GetWindowRect(wins[0], &mut r0); let inside = |x: f32, i: usize, s: f32| (p[i][0] + (x / s - 0.5) * p[i][2]) * sw;
+        let from = (inside(r0.left as f32 + 60.0, start, sw), (p[start][1] + ((r0.top as f32 + 60.0) / sh - 0.5) * p[start][2]) * sh); let next = (start + 1) % n; let goal = (p[next][0] * sw, p[next][1] * sh);
+        let mut ev = vec![(900, Down(from.0, from.1))]; for k in 1..=10 { let t = k as f32 / 10.0; ev.push((900 + k * 20, Mouse(from.0 + (goal.0 - from.0) * t, from.1 + (goal.1 - from.1) * t))); } ev.extend([(1130, Up(goal.0, goal.1)), (1600, Key(0x1B))]);
+        play(&mut w, ev);
+        check("dragging moves a window to another workspace", w.vd.window_desktop(wins[0]) == Some(ids[next]) && w.vd.current().unwrap() == start, String::new());
+        let cedar = w.vd.window_desktop(wins[2]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap();
+        let mut ev = typed("cedar"); ev.push((1500, Key(0x0D))); play(&mut w, ev);
+        let mut t = [0u16; 32]; let len = GetWindowTextW(GetForegroundWindow(), &mut t); let front = String::from_utf16_lossy(&t[..len as usize]);
+        check("typing finds a window and Enter goes to it", w.vd.current().unwrap() == cedar && front.ends_with("cedar"), format!("in front: {front}"));
+        w.go_exact(start).unwrap(); pump(200);
+        // keys while it is still opening
+        for ms in [20, 90, 200, 330] { let r = play(&mut w, vec![(ms, digit)]); let ok = w.vd.current().unwrap() == to && r.clean && !w.overlay_up(); let e = play(&mut w, vec![(ms, Key(0x1B))]); check(&format!("a key {ms} ms after opening"), ok && w.vd.current().unwrap() == to && e.clean && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150); }
+        let (_, seen) = on_screen(&mut w, 9, |w| for i in 0..4 { play(w, vec![(1000, if i % 2 == 0 { Key(0x1B) } else { digit })]); });
+        check("overview is smooth with 16 windows", seen < 2.5 * frame_ms, format!("worst gap on screen {seen:.1} ms at {hz} Hz"));
+        w.go_exact(start).unwrap();
+        for h in wins { let _ = DestroyWindow(h); }
+    }
     println!("{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     let _ = writeln!(log, "{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     fails
@@ -232,15 +282,40 @@ fn bench(n: usize, idle: u64, style: String) -> i32 {
     0
 }
 
+/// `--bench-overview N [animation] [layout]`: open the overview N times, leave it for this and for the next desktop in turn.
+fn bench_overview(n: usize, animation: String, layout: String) -> i32 {
+    let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.workspace_style = "hyprland".into();
+    if !animation.is_empty() { cfg.overview.animation = animation; } if !layout.is_empty() { cfg.overview.layout = layout; }
+    let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } };
+    let start = w.vd.current().unwrap(); let other = if start == 0 { 1 } else { start - 1 };
+    let (out, _) = on_screen(&mut w, 2 + n as u64 * 3, |w| for i in 0..n {
+        w.handle(Cmd::Warm); std::thread::sleep(std::time::Duration::from_millis(80));
+        let key = if i % 2 == 0 { overview::Ev::Key(0x1B) } else { overview::Ev::Char(char::from(b'1' + if w.vd.current().unwrap() == start { other } else { start } as u8)) };
+        let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(1100)); overview::post(key); });
+        w.overview().unwrap(); let _ = t.join(); println!("{:?}", w.last_overview); std::thread::sleep(std::time::Duration::from_millis(300));
+    });
+    let _ = w.go_exact(start);
+    println!("{out}"); 0
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|i| config::log(&format!("PANIC: {i}"))));
     config::log("engine starting");
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    if let Some(i) = std::env::args().position(|a| a == "--taskbar") {
+        let n = |k: usize| std::env::args().nth(i + k).and_then(|v| v.parse().ok()).unwrap_or(1);
+        std::process::exit(match taskbar::child([n(1), n(2)]) { Ok(()) => 0, Err(e) => { config::log(&format!("taskbar setting: {e}")); 1 } });
+    }
+    if std::env::args().any(|a| a == "--restore-taskbar") { taskbar::restore(); return; }
     if std::env::args().any(|a| a == "--selftest") { std::process::exit(selftest()); }
     if std::env::args().any(|a| a == "--selftest-fx") {
         use windows::Win32::Graphics::Direct3D::*;
         let run = |k, l| fx::selftest(k, l, 1920, 1080).unwrap_or_else(|e| { println!("FAIL {l} {e}"); 1 });
         std::process::exit(run(D3D_DRIVER_TYPE_HARDWARE, "gpu") + run(D3D_DRIVER_TYPE_WARP, "cpu"));
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--render-overview") {
+        let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
+        std::process::exit(match scene::render(a(1).as_ref(), a(2).as_ref(), n(3, 1920), n(4, 1080), n(5, 0)) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
     }
     if let Some(i) = std::env::args().position(|a| a == "--render-clips") {
         let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default(); let n = |k: usize, d: u32| a(k).parse().unwrap_or(d);
@@ -249,6 +324,10 @@ fn main() {
     if let Some(i) = std::env::args().position(|a| a == "--watch") {
         let secs = std::env::args().nth(i + 1).and_then(|v| v.parse().ok()).unwrap_or(10);
         std::process::exit(match anim::watch(secs) { Ok(()) => 0, Err(e) => { println!("{e}"); 1 } });
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--bench-overview") {
+        let a = |k: usize| std::env::args().nth(i + k).unwrap_or_default();
+        std::process::exit(bench_overview(a(1).parse().unwrap_or(6), a(2), a(3)));
     }
     if let Some(i) = std::env::args().position(|a| a == "--bench") {
         let arg = |k: usize, d: u64| std::env::args().nth(i + k).and_then(|v| v.parse().ok()).unwrap_or(d);
@@ -264,6 +343,7 @@ fn main() {
         let cfg = Config::load();
         if !std::path::Path::new(&config::path()).exists() { cfg.save(); }
         set_autostart(cfg.autostart);
+        taskbar::follow(cfg.hyprland());
         input::ENGINE_ON.store(cfg.engine_enabled, Ordering::SeqCst);
         input::load_bindings(&cfg);
         let (tx, rx) = mpsc::channel(); worker::init_tx(tx);

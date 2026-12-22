@@ -86,6 +86,7 @@ fn client(file: File) {
             "focus_app" => worker::send(Cmd::FocusApp),
             "move" => worker::send(Cmd::Move(n)),
             "preview" => worker::send(Cmd::Preview),
+            "overview" => worker::send(Cmd::Overview),
             "rename" => worker::send(Cmd::Rename(n, v["name"].as_str().unwrap_or("").to_string())),
             "play_sound" => worker::send(Cmd::PlaySound(v["pack"].as_str().unwrap_or("detent").to_string())),
             "pause" => { worker::PAUSED.store(v["on"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::SeqCst); }
@@ -94,7 +95,7 @@ fn client(file: File) {
             // developer-only: writes a screenshot, so it is not in release builds and never takes a client-supplied path
             #[cfg(debug_assertions)]
             "dump_frame" => worker::send(Cmd::DumpFrame(crate::config::dir().join("frame.bmp").to_string_lossy().into_owned())),
-            "conflicts" => { let cfg = crate::config::Config::load(); let c = crate::conflicts::scan(&cfg.shortcuts, cfg.desktops); let _ = writeln!(reader.get_mut(), "{}", serde_json::json!({"conflicts": c})); }
+            "conflicts" => { let cfg = crate::config::Config::load(); let c = crate::conflicts::scan(&cfg); let _ = writeln!(reader.get_mut(), "{}", serde_json::json!({"conflicts": c})); }
             "quit" => std::process::exit(0),
             _ => {}
         }

@@ -5,6 +5,7 @@ Texture2D Prev : register(t0);   // the desktop before A, where the effect passe
 Texture2D A : register(t1);
 Texture2D B : register(t2);
 Texture2D Next : register(t3);   // the desktop after B
+Texture2D Wall : register(t4);   // the desktop without windows (glide)
 SamplerState S : register(s0);
 
 cbuffer C : register(b0) {
@@ -20,6 +21,11 @@ cbuffer C : register(b0) {
     float4 ink;     // curtain colour
     float4 bars;    // curtain bars 0..3: 0..1 rising, 1..2 opening
     float4 bar4;    // x: curtain bar 4
+};
+
+cbuffer W : register(b1) {
+    float4 windows[64];   // left, top, right, bottom in pixels: 16 each for Prev, A, B, Next
+    float4 count;
 };
 
 static const float PI = 3.14159265;
@@ -54,6 +60,29 @@ float3 strip(float s, float2 uv) {
 }
 
 float4 slide(float4 pos : SV_Position) : SV_Target { float2 uv = pos.xy / res; return float4(strip(axis(uv) + p, uv), 1); }
+
+// distance in pixels to the nearest window of desktop i, < 0 inside
+float window(int i, float2 at) {
+    float d = 1e5; int n = (int)count[i + 1];
+    [loop] for (int k = 0; k < n; k++) {
+        float4 w = windows[(i + 1) * 16 + k]; float2 h = (w.zw - w.xy) * 0.5;
+        float r = w.x <= 0 && w.y <= 0 ? 0 : 8;                                // rounded corners, except on a maximized window
+        float2 q = abs(at - w.xy - h) - h + r;
+        d = min(d, length(max(q, 0)) + min(max(q.x, q.y), 0) - r);
+    }
+    return d;
+}
+// only the windows travel. Anything else that is not wallpaper (the taskbar, a gadget) belongs to the screen and stays.
+float4 glide(float4 pos : SV_Position) : SV_Target {
+    float2 uv = pos.xy / res; if (p == 0) return float4(a_(uv), 1); if (p == 1) return float4(b_(uv), 1);
+    const float near = 48;                                                     // how far a window's shadow reaches
+    float3 w = Wall.SampleLevel(S, uv, 0).rgb;
+    float3 c = lerp(window(0, pos.xy) > near ? a_(uv) : w, window(1, pos.xy) > near ? b_(uv) : w, saturate(p));
+    float s = axis(uv) + p, i = floor(s), d; float2 at = place(s - i, uv); float3 t;
+    if (!tile((int)i, at, t) || (d = window((int)i, at * res)) >= near) return float4(c, 1);
+    float3 shade = saturate((t + 0.02) / (Wall.SampleLevel(S, at, 0).rgb + 0.02));
+    return float4(lerp(c * shade, t, saturate(0.5 - d)), 1);
+}
 
 float4 fade(float4 pos : SV_Position) : SV_Target { float2 uv = pos.xy / res; return float4(lerp(a_(uv), b_(uv), saturate(p)), 1); }
 

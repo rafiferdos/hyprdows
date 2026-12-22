@@ -45,38 +45,65 @@ pub struct Stats {
 }
 
 pub struct Animator {
-    dev: ID3D11Device,
-    ctx: ID3D11DeviceContext,
+    pub dev: ID3D11Device,
+    pub ctx: ID3D11DeviceContext,
     out1: IDXGIOutput1,
     dup: Option<IDXGIOutputDuplication>,
-    w: u32,
-    h: u32,
+    pub w: u32,
+    pub h: u32,
     fx: Renderer,
     /// newest desktop frame
     last: Tex,
     /// what the overlay currently shows
-    frame: Tex,
-    view: ID3D11RenderTargetView,
+    pub frame: Tex,
+    pub view: ID3D11RenderTargetView,
     /// copy of `frame` used as the start picture when a transition is retargeted mid-way
     hold: Tex,
     have_last: bool,
-    snaps: HashMap<u128, Tex>,
-    hwnd: HWND,
+    pub snaps: HashMap<u128, Tex>,
+    pub hwnd: HWND,
     swap: IDXGISwapChain1,
     up: bool,
     /// HYPRDOWS_RECORD=1: leave the overlay capturable (for screen recordings) and use cached snapshots only
     record: bool,
     /// 2 = full effects, 1 = reduced, 0 = plain slide; steps down after two slow switches in a row
-    quality: u8,
+    pub quality: u8,
     slow: u8,
     lowered: Instant,
     /// `--bench`: number of the current frame, stamped into the corner for `--watch`
     pub mark: Option<u32>,
+    /// Hyprland style: the taskbar stands still while the desktops move
+    pub still: bool,
+    pub wall: crate::live::Wall,
+    pub paint: Option<crate::scene::Painter>,
+    /// last picture of every window, for the overview to open with
+    pub pictures: HashMap<isize, Tex>,
+    /// where the windows of each desktop are, for the glide styles; set before `run`
+    pub windows: HashMap<u128, Vec<[f32; 4]>>,
+    /// the same for the picture on screen, after a glide was interrupted
+    shown: Vec<[f32; 4]>,
+}
+
+/// Watches the shell finish a switch. Times are ms since the switch.
+pub struct Settle<'a> { at: i64, freq: i64, pub period: f32, done: Option<f32>, settled: &'a dyn Fn() -> bool }
+impl Settle<'_> {
+    fn since(&self, t: i64) -> f32 { (t - self.at) as f32 * 1000.0 / self.freq as f32 }
+    pub fn check(&mut self) -> Option<f32> { if self.done.is_none() && (self.settled)() { self.done = Some(self.since(qpc())); } self.done }
+    /// the finished desktop has reached the screen, under the overlay
+    pub fn composed(&mut self) -> bool { let now = self.since(qpc()); self.check().is_some_and(|d| now > d + 2.0 * self.period) }
+}
+
+/// The visible taskbar of the main monitor.
+fn taskbar(w: u32, h: u32) -> Option<[i32; 4]> {
+    let mut r = RECT::default();
+    unsafe { let b = FindWindowW(w!("Shell_TrayWnd"), None).ok()?; if !IsWindowVisible(b).as_bool() { return None; } GetWindowRect(b, &mut r).ok()?; }
+    let v = [r.left.max(0), r.top.max(0), r.right.min(w as i32), r.bottom.min(h as i32)];
+    (v[2] - v[0] > 8 && v[3] - v[1] > 8).then_some(v) // hidden automatically: only a thin edge is left
 }
 
 const MARK: u32 = 0xFFB5_005A;
 
-unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { DefWindowProcW(h, m, w, l) }
+unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { crate::overview::on_message(h, m, w, l).unwrap_or_else(|| DefWindowProcW(h, m, w, l)) }
 
 fn qpc() -> i64 { let mut t = 0i64; unsafe { let _ = QueryPerformanceCounter(&mut t); } t }
 
@@ -99,9 +126,9 @@ mod tests {
     }
 }
 
-fn refresh_ms() -> f32 { unsafe { let dc = GetDC(None); let hz = GetDeviceCaps(Some(dc), VREFRESH); ReleaseDC(None, dc); 1000.0 / hz.clamp(30, 1000) as f32 } }
+pub fn refresh_ms() -> f32 { unsafe { let dc = GetDC(None); let hz = GetDeviceCaps(Some(dc), VREFRESH); ReleaseDC(None, dc); 1000.0 / hz.clamp(30, 1000) as f32 } }
 
-fn light_theme() -> bool {
+pub fn light_theme() -> bool {
     let (mut v, mut n) = (1u32, 4u32);
     unsafe { let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)); }
     v != 0
@@ -131,7 +158,7 @@ impl Animator {
 
             let hi = GetModuleHandleW(None).map_err(e)?;
             let cls = w!("HyprdowsOverlay");
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi.into(), lpszClassName: cls, hbrBackground: HBRUSH::default(), ..Default::default() });
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi.into(), lpszClassName: cls, hbrBackground: HBRUSH::default(), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() });
             let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls, w!("Hyprdows overlay"), WS_POPUP, od.DesktopCoordinates.left, od.DesktopCoordinates.top, w as i32, h as i32, None, None, Some(hi.into()), None).map_err(e)?;
             let record = std::env::var_os("HYPRDOWS_RECORD").is_some();
             if !record { let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE); }
@@ -146,7 +173,7 @@ impl Animator {
             let swap = factory.CreateSwapChainForHwnd(&dev, hwnd, &desc, None, None).map_err(e)?;
             if let Ok(d1) = dev.cast::<IDXGIDevice1>() { let _ = d1.SetMaximumFrameLatency(1); }
 
-            let mut a = Animator { dev, ctx, out1, dup: None, w, h, fx, last, frame, view, hold, have_last: false, snaps: HashMap::new(), hwnd, swap, up: false, record, quality: 2, slow: 0, lowered: Instant::now(), mark: None };
+            let mut a = Animator { dev, ctx, out1, dup: None, w, h, fx, last, frame, view, hold, have_last: false, snaps: HashMap::new(), hwnd, swap, up: false, record, quality: 2, slow: 0, lowered: Instant::now(), mark: None, still: false, wall: Default::default(), paint: None, pictures: HashMap::new(), windows: HashMap::new(), shown: vec![] };
             a.cloak(true);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             a.ensure_dup()?;
@@ -159,14 +186,15 @@ impl Animator {
         unsafe { let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_CLOAK, &v as *const _ as *const _, 4); }
     }
 
-    fn hide_from_capture(&self, on: bool) {
+    pub fn hide_from_capture(&self, on: bool) {
         if !self.record { unsafe { let _ = SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }); } }
     }
 
     /// Compile a style's shader now rather than during the next switch.
     pub fn prepare(&mut self, id: &str) {
         (self.quality, self.slow) = (2, 0); // called when the settings change: a new style gets a fair try
-        if let Err(e) = self.fx.prepare(&style(id).id) { crate::config::log(&e); }
+        if let Err(e) = self.fx.prepare(&style(id).id).and_then(|_| if self.still { self.fx.prepare("fade") } else { Ok(()) }) { crate::config::log(&e); }
+        if id.starts_with("glide") { self.wall.refresh(&self.dev); }
     }
 
     /// True after a resolution or DPI change, or a lost GPU device: the worker then builds a new animator.
@@ -246,14 +274,14 @@ impl Animator {
         }
     }
 
-    fn store(&mut self, id: u128) -> std::result::Result<Tex, String> {
+    pub fn store(&mut self, id: u128) -> std::result::Result<Tex, String> {
         let t = match self.snaps.get(&id) { Some(t) => t.clone(), None => { let t = fx::texture(&self.dev, self.w, self.h, false)?; self.snaps.insert(id, t.clone()); t } };
         unsafe { self.ctx.CopyResource(&t.tex, &self.last.tex); }
         Ok(t)
     }
 
     /// Put `frame` on screen.
-    fn present(&self) -> std::result::Result<(), String> {
+    pub fn present(&self) -> std::result::Result<(), String> {
         unsafe {
             let bb: ID3D11Texture2D = self.swap.GetBuffer(0).map_err(|e| e.to_string())?;
             self.ctx.CopyResource(&bb, &self.frame.tex);
@@ -262,10 +290,50 @@ impl Animator {
         }
     }
 
-    fn pump() { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } }
+    pub fn pump() { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } }
 
     /// Wait for the next refresh.
-    fn tick() { unsafe { if DCompositionWaitForCompositorClock(None, 100) != 0 { let _ = DwmFlush(); } } }
+    pub fn tick() { unsafe { if DCompositionWaitForCompositorClock(None, 100) != 0 { let _ = DwmFlush(); } } }
+
+    /// Put the overlay up, showing the desktop exactly as it is.
+    pub fn raise(&mut self, from: u128) -> std::result::Result<Tex, String> {
+        self.ensure_dup()?;
+        self.warm();
+        if !self.have_last { return Err("no desktop frame yet".into()); }
+        let a = self.store(from)?;
+        // overlay shows the old desktop, pixel-identical, before we touch anything
+        unsafe { self.ctx.CopyResource(&self.frame.tex, &a.tex); }
+        self.present()?;
+        unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        self.cloak(false);
+        unsafe { let _ = DwmFlush(); }
+        self.up = true;
+        Ok(a)
+    }
+
+    /// Change the desktop under the overlay and, with `capture`, take a picture of the finished new one.
+    pub fn swap<'a>(&mut self, to: u128, capture: bool, st: &mut Stats, switch: &mut dyn FnMut() -> bool, settled: &'a dyn Fn() -> bool) -> std::result::Result<Settle<'a>, String> {
+        let known = self.snaps.contains_key(&to);
+        if capture { self.warm(); } // drain, so only frames presented after the switch count
+        let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
+        let mut s = Settle { at: qpc(), freq, period: refresh_ms(), done: None, settled };
+        if !switch() { return Err("switch failed".into()); }
+        if capture {
+            let limit = Duration::from_millis(if known { 45 } else { 90 });
+            let t0 = Instant::now(); let mut any = false;
+            while t0.elapsed() < limit {
+                let done = s.check();
+                let Some(at) = self.grab(2) else { continue };
+                if at <= s.at { continue; }
+                any = true;
+                // one refresh of margin: a frame presented right after may have been composed before
+                if done.is_some_and(|d| s.since(at) > d + s.period) { st.live_ms = Some(t0.elapsed().as_secs_f32() * 1000.0); break; }
+            }
+            if st.live_ms.is_some() || (any && !known) { self.store(to)?; }
+        }
+        self.hide_from_capture(false);
+        Ok(s)
+    }
 
     /// Run one switch. `switch` performs the instant desktop switch once the overlay is up.
     /// `mids` = ids of desktops strictly between from and to, in travel order.
@@ -286,58 +354,39 @@ impl Animator {
     fn play(&mut self, from: u128, to: u128, mids: &[u128], cfg: &AnimCfg, dir: i32, switch: &mut dyn FnMut() -> bool,
             settled: &dyn Fn() -> bool, interrupt: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent)) -> std::result::Result<Stats, String> {
         let entry = Instant::now();
-        self.ensure_dup()?;
         if self.quality < 2 && self.lowered.elapsed() > Duration::from_secs(600) { self.quality = 2; self.slow = 0; } // whatever was busy may be gone
-        let st_ = if self.quality == 0 { style("slide") } else { style(&cfg.style) };
+        self.wall.poll(&self.dev, &self.ctx);
+        let st_ = style(match cfg.style.as_str() {
+            _ if self.quality == 0 => "slide",
+            // no picture of the wallpaper yet
+            "glide" if self.wall.tex.is_none() => "slide", "glidevert" if self.wall.tex.is_none() => "slidevert",
+            s => s,
+        });
         self.fx.prepare(&st_.id)?;
         let resumed = self.up;
         let first = if resumed {
             unsafe { self.ctx.CopyResource(&self.hold.tex, &self.frame.tex); }
             self.hold.clone()
         } else {
-            self.warm();
-            if !self.have_last { return Err("no desktop frame yet".into()); }
-            let a = self.store(from)?;
-            // overlay shows the old desktop, pixel-identical, before we touch anything
-            unsafe { self.ctx.CopyResource(&self.frame.tex, &a.tex); }
-            self.present()?;
-            unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-            self.cloak(false);
-            unsafe { let _ = DwmFlush(); }
-            self.up = true;
-            a
+            self.raise(from)?
         };
         let mut st = Stats::default();
         let known = self.snaps.contains_key(&to);
         // A picture on its way somewhere must not stop for a new one, if there is a remembered picture to go on with
         let capture = !self.record && !(resumed && known);
-        if capture { if resumed { self.hide_from_capture(true); } self.warm(); } // drain, so only frames presented after the switch count
-        let (mut freq, period) = (0i64, refresh_ms()); unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
-        let switched_at = qpc();
-        if !switch() { return Err("switch failed".into()); }
-        let since = |t: i64| (t - switched_at) as f32 * 1000.0 / freq as f32;
-        let mut done_at = None::<i64>; // when the shell had finished
-        let mut check = |st: &mut Stats| { if done_at.is_none() && settled() { let now = qpc(); done_at = Some(now); st.settle_ms = Some(since(now)); } done_at };
-        if capture {
-            let limit = Duration::from_millis(if known { 45 } else { 90 });
-            let t0 = Instant::now(); let mut any = false;
-            while t0.elapsed() < limit {
-                let done = check(&mut st);
-                let Some(at) = self.grab(2) else { continue };
-                if at <= switched_at { continue; }
-                any = true;
-                // one refresh of margin: a frame presented right after may have been composed before
-                if done.is_some_and(|d| since(at) > since(d) + period) { st.live_ms = Some(t0.elapsed().as_secs_f32() * 1000.0); break; }
-            }
-            if st.live_ms.is_some() || (any && !known) { self.store(to)?; }
-        }
-        self.hide_from_capture(false);
+        if capture && resumed { self.hide_from_capture(true); }
+        let mut shell = self.swap(to, capture, &mut st, switch, settled)?;
+        let period = shell.period;
         // nothing on the new desktop moved in time and it was never seen: there is no picture to go to
         let Some(target) = self.snaps.get(&to).cloned() else { self.release(); return Err("no picture of the new desktop".into()) };
-        let mut strip = vec![first];
+        let (mut strip, mut ids) = (vec![first], vec![from]);
         // only desktops we have really seen: a stand-in picture reads as a wrong desktop
-        if cfg.pass_through && st_.pass { strip.extend(mids.iter().filter_map(|m| self.snaps.get(m).cloned())); }
-        strip.push(target);
+        if cfg.pass_through && st_.pass { for m in mids { if let Some(t) = self.snaps.get(m) { strip.push(t.clone()); ids.push(*m); } } }
+        strip.push(target); ids.push(to);
+        let glide = st_.id.starts_with("glide");
+        let mut windows: Vec<Vec<[f32; 4]>> = if glide { ids.iter().map(|i| self.windows.get(i).cloned().unwrap_or_default()).collect() } else { vec![] };
+        if glide && resumed { windows[0] = std::mem::take(&mut self.shown); }
+        let still = if self.still && st_.id != "curtain" && !glide { taskbar(self.w, self.h) } else { None };
         let k = (strip.len() - 1) as f32;
         let motion = Motion::new(cfg, k);
         let total_ms = cfg.duration_ms as f32 * (1.0 + cfg.distance_scale * (k - 1.0));
@@ -351,14 +400,20 @@ impl Animator {
         let start = Instant::now();
         let (mut clock, mut last_present, mut last_pos) = (0.0f32, start, 0.0f32);
         loop {
-            check(&mut st);
-            if st.frames > 1 && interrupt() { st.interrupted = true; break; }
+            shell.check();
+            if st.frames > 1 && interrupt() {
+                st.interrupted = true;
+                // the next glide starts with the windows where they are now
+                let (sx, sy) = if st_.id == "glidevert" { (0.0, self.h as f32) } else { (self.w as f32, 0.0) };
+                self.shown = windows.iter().enumerate().flat_map(|(i, v)| { let d = (i as f32 - last_pos) * dir as f32; v.iter().map(move |r| [r[0] + d * sx, r[1] + d * sy, r[2] + d * sx, r[3] + d * sy]) }).filter(|r| r[2] > 0.0 && r[0] < self.w as f32 && r[3] > 0.0 && r[1] < self.h as f32).collect();
+                break;
+            }
             let raw = (clock / total_ms).min(1.0);
             let pos = motion.pos(cfg, raw);
             while (next_tick as f32) < k && pos >= next_tick as f32 { on(AnimEvent::Tick { step: next_tick, total: k as u32, dir }); next_tick += 1; }
             if !landed && raw >= land_at { landed = true; on(AnimEvent::Land { dir }); }
             let view = self.view.clone();
-            self.fx.draw(&view, &Moment { style: &st_.id, strip: &strip, pos, raw, dir, vel: pos - last_pos, quality: self.quality, ptr, ink, cfg })?;
+            self.fx.draw(&view, &Moment { style: &st_.id, strip: &strip, pos, raw, dir, vel: pos - last_pos, quality: self.quality, ptr, ink, wall: self.wall.tex.as_ref(), windows: &windows, still, cfg })?;
             last_pos = pos;
             if let Some(n) = self.mark.as_mut() { *n += 1; }
             self.present()?;
@@ -380,13 +435,14 @@ impl Animator {
             // then would flash the old windows. Hold the last picture until the finished desktop has been composed.
             let hold = Instant::now();
             loop {
-                let ready = check(&mut st).is_some_and(|d| since(qpc()) > since(d) + 2.0 * period);
+                let ready = shell.composed();
                 if ready || hold.elapsed() > Duration::from_millis(250) { st.clean = ready; break; }
                 if interrupt() { st.interrupted = true; break; }
                 Self::tick(); Self::pump();
             }
             st.hold_ms = hold.elapsed().as_secs_f32() * 1000.0;
         }
+        st.settle_ms = shell.check();
         st.gpu_ms = self.fx.gpu_ms();
         self.rate(&st, period);
         // the picture may still show the old windows
