@@ -185,8 +185,8 @@ pub fn selftest(kind: D3D_DRIVER_TYPE, label: &str, w: u32, h: u32) -> Res<i32> 
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
         let n = if s.pass { 3 } else { 2 };
         let (mut bad, mut same) = (0, false);
-        for dir in [1, -1] { for ptr in [[0.5, 0.5], [0.02, 0.97]] {
-            let frame = |b: &mut Bench, pos: f32, raw: f32| -> Res<Vec<u32>> { let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir, vel: 0.05, quality: 2, ptr, ink: [0.1; 3], cfg: &cfg }; let v = b.view.clone(); b.r.draw(&v, &m)?; b.read() };
+        for (dir, quality) in [(1, 2), (-1, 2), (1, 1)] { for ptr in [[0.5, 0.5], [0.02, 0.97]] {
+            let frame = |b: &mut Bench, pos: f32, raw: f32| -> Res<Vec<u32>> { let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir, vel: 0.05, quality, ptr, ink: [0.1; 3], cfg: &cfg }; let v = b.view.clone(); b.r.draw(&v, &m)?; b.read() };
             bad = bad.max(worst(&frame(&mut b, 0.0, 0.0)?, &px[0])).max(worst(&frame(&mut b, n as f32 - 1.0, 1.0)?, &px[n - 1]));
             let mid = frame(&mut b, (n - 1) as f32 * 0.5 - 0.1, 0.45)?; same |= px.iter().any(|p| worst(&mid, p) == 0);
         } }

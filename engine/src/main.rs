@@ -218,8 +218,8 @@ fn on_screen(w: &mut worker::Worker, secs: u64, play: impl FnOnce(&mut worker::W
 /// `--bench N [idle_ms] [style]`: N switches back and forth with a pause before each, as in daily use, and what was seen of them.
 fn bench(n: usize, idle: u64, style: String) -> i32 {
     let mut cfg = Config::default(); cfg.sound.pack = "off".into(); cfg.smart_focus = false; cfg.back_and_forth = false;
-    if !style.is_empty() { cfg.animation.style = style; }
-    let secs = 2 + n as u64 * 2 * (idle + 600 + cfg.animation.duration_ms as u64) / 1000;
+    if !style.is_empty() { let s = curves::style(&style); cfg.animation.style = style; cfg.animation.curve = s.curve.clone(); cfg.animation.duration_ms = s.ms; }
+    let secs = 2 + n as u64 * 2 * (idle + 280 + cfg.animation.duration_ms as u64) / 1000;
     let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("{e}"); return 1; } };
     let start = w.vd.current().unwrap(); let other = if start == 0 { 1 } else { start - 1 };
     let (out, _) = on_screen(&mut w, secs, |w| for i in 0..n * 2 {

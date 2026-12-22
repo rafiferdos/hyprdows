@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/img/icon.png" alt="Hyprdows icon" width="96"></p>
 <h1 align="center">Hyprdows</h1>
-<p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with a GPU slide-through animation, satisfying switch sounds, and a native WinUI 3 settings app.</p>
+<p align="center"><b>Hyprland-style virtual desktops for Windows 11</b><br>Win+1–9 with 14 GPU-drawn transitions, 12 stereo switch sounds, and a native WinUI 3 settings app.</p>
 
 <p align="center">
   <a href="https://github.com/rafiferdos/hyprdows/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rafiferdos/hyprdows?style=flat-square&color=5C7CFA"></a>
@@ -24,7 +24,8 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 
 - **Win + 1 … 9** jumps straight to the desktop, creating it if needed.
 - **Slide-through animation:** going 1 → 3 shows desktop 2 flying past in a single GPU-drawn slide along a bezier curve you can edit, instead of Windows' stepwise animation.
-- **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Four synthesized packs.
+- **14 transitions, 10 curves:** from a plain fade to a cube, a curtain or a drop of water, each with its own feel.
+- **Sound:** a soft tick per desktop you pass and a landing thump, pitched and panned with the direction of travel. Twelve packs.
 - **Everything configurable in a native app** that shows what a setting does: small animated pictures, shortcuts drawn as keys and a live animation preview.
 - **A first-run setup check** that tells you which shortcuts already mean something on your PC and lets you decide.
 
@@ -34,8 +35,10 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 |---|---|
 | ⌨️ **Win+1…9** | Switch desktop. On the desktop you're already on it jumps back to the previous one (back-and-forth). **Win+\`** toggles the last desktop. |
 | 🪟 **Win+Shift+1…9** | Move the active window to desktop N and follow it. **Win+Shift+P** pins it to all desktops. **Win+Shift+←/→** previous/next. |
-| 🎞️ **GPU slide-through** | Hyprland-style continuous slide, horizontal or vertical, any bezier curve, duration and "extra time per desktop passed". Or Windows' native animation, or none. |
-| 🔊 **Switch sounds** | Detent, Glass, Air and Pebble packs, with volume, pitch, tick and stereo-pan controls. Samples below. |
+| 🎞️ **Transitions** | Slide, Slide up, Fade, Slide and fade, Parallax, Zoom, Curtain, Card deck, Circle reveal, Whip, Cube, Liquid, Water ripple, Ribbed glass. Or Windows' native animation, or none. |
+| 📈 **Curves** | Hyprland, Snappy, Smooth, Cinematic, Glide, Overshoot, Spring, Bounce, Anticipate, Linear, or draw your own. Any duration. |
+| ⚡ **Smooth on small GPUs** | Developed on an integrated GPU. Effects step down by themselves when a GPU cannot keep up. |
+| 🔊 **Switch sounds** | Twelve packs in real stereo, equally loud, with volume, pitch, tick and direction controls. Samples below. |
 | 🧭 **Setup check** | On first run: finds shortcuts already used by Windows or running apps (Windows Terminal, PowerToys, AutoHotkey…). Keep yours, keep theirs, or take a free alternative. |
 | 💬 **Desktop popup** | Optional, off by default: a large desktop number and name appear for a moment after each switch, in every animation mode. |
 | 🖱️ **Win + mouse wheel** | Hold Win and scroll to go to the previous or next desktop. |
@@ -54,7 +57,7 @@ Windows 11 has virtual desktops but no "go to desktop N" shortcut, and its switc
 <p align="center">
   <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: current desktop, desktop buttons, quick settings" width="49%">
   <img src="docs/img/app-setup.png" alt="Hyprdows setup check: conflicting shortcuts drawn as keys, with a choice for each" width="49%">
-  <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: live slide preview above the mode, direction and duration settings" width="49%">
+  <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: live preview above a gallery of transitions" width="49%">
   <img src="docs/img/app-rules.png" alt="Hyprdows Rules page: app rules and scratchpad" width="49%">
 </p>
 
@@ -67,33 +70,42 @@ A real Windows 11 app: WinUI 3 / Windows App SDK, Mica backdrop, Fluent controls
 <p align="center"><sub>Each picture follows the setting's current value. Point at a row to replay its picture.</sub></p>
 
 <p align="center">
-  <img src="docs/img/app-curve.png" alt="Curve editor with two draggable handles and presets" width="640">
+  <img src="docs/img/app-curve.png" alt="Ten curve presets drawn on the same time axis" width="640">
 </p>
 
-<p align="center"><sub>The Animation page previews your curve with the same easing solver the engine uses: drag the two handles, or pick Hyprland, Snappy, Smooth, Overshoot or Linear.</sub></p>
+<p align="center"><sub>Every plot covers the same 0.9 seconds, so you can see how the presets differ. Or drag two handles to draw your own.</sub></p>
 
 <details>
-<summary><b>More screenshots</b> (Shortcuts, Sound, Desktops, Behavior, General)</summary>
+<summary><b>More screenshots</b> (Shortcuts, Sound, Desktops, Behavior, Author, General)</summary>
 <br>
 <p align="center">
   <img src="docs/img/app-shortcuts.png" alt="Shortcuts page with every hotkey rebindable" width="49%">
-  <img src="docs/img/app-sound.png" alt="Sound page with four packs, volume, pitch, tick and stereo controls" width="49%">
+  <img src="docs/img/app-sound.png" alt="Sound page with twelve packs in groups" width="49%">
   <img src="docs/img/app-desktops.png" alt="Desktops page: desktop count, names and launch-on-empty apps" width="49%">
   <img src="docs/img/app-behavior.png" alt="Behavior page: popup, mouse wheel, back-and-forth, smart focus and more, each with a picture" width="49%">
+  <img src="docs/img/app-author.png" alt="Author page: profile, links and a star button" width="49%">
   <img src="docs/img/app-general.png" alt="General page: autostart, theme, diagnostics and about" width="49%">
 </p>
 </details>
 
 ## Sounds
 
-Each sound is synthesized at startup (no sample files, no licensing). Design rules from Material Design's [sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html) and [attributes](https://m2.material.io/design/sound/sound-attributes.html): very short (40–160 ms), soft transient so headphones aren't startled, neutral tone, repeatable, restrained volume. A jump from desktop 1 to 3 plays tick, a slightly higher tick, then the landing.
+Swoosh, Deep sweep and Paper travel from one ear to the other with the slide. The others play a tick per desktop you pass and a landing, from the side you are moving to. Direction is done the way ears hear it: the far ear gets the sound quieter, duller and a fraction of a millisecond later. All packs are matched in loudness (ITU-R BS.1770 weighting) and kept short and soft, after Material Design's [sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html). Key press, Wood knock, Light switch and Paper are cut from Kenney's CC0 recordings; the rest is synthesized.
 
-| Pack | Character | Listen |
+| Pack | Character | 1 → 3 |
 |---|---|---|
-| **Detent** (default) | A soft mechanical notch per desktop, then a warm landing | [tick](docs/sounds/detent-tick.wav) · [landing](docs/sounds/detent-land.wav) · [1→3](docs/sounds/detent-jump-1-to-3.wav) |
-| **Glass** | Bright glass-bell ticks, longer shimmering landing | [tick](docs/sounds/glass-tick.wav) · [landing](docs/sounds/glass-land.wav) · [1→3](docs/sounds/glass-jump-1-to-3.wav) |
-| **Air** | Fine band-limited whoosh that follows the motion | [tick](docs/sounds/air-tick.wav) · [landing](docs/sounds/air-land.wav) · [1→3](docs/sounds/air-jump-1-to-3.wav) |
-| **Pebble** | Tiny pitch-dropping pops | [tick](docs/sounds/pebble-tick.wav) · [landing](docs/sounds/pebble-land.wav) · [1→3](docs/sounds/pebble-jump-1-to-3.wav) |
+| **Swoosh** | Air rushing past, for as long as the slide lasts | [play](docs/sounds/swoosh-jump-1-to-3.wav) |
+| **Deep sweep** | A low swell that rolls across and settles | [play](docs/sounds/deep-jump-1-to-3.wav) |
+| **Paper** | A sheet turned over, then laid down | [play](docs/sounds/paper-jump-1-to-3.wav) |
+| **Detent** (default) | A soft notch per desktop, then a warm thock | [play](docs/sounds/detent-jump-1-to-3.wav) |
+| **Key press** | One crisp key, down and up | [play](docs/sounds/key-jump-1-to-3.wav) |
+| **Wood knock** | A knuckle on a table | [play](docs/sounds/wood-jump-1-to-3.wav) |
+| **Light switch** | Click-clack | [play](docs/sounds/switch-jump-1-to-3.wav) |
+| **Notes** | Every desktop has its own note | [play](docs/sounds/notes-jump-1-to-3.wav) |
+| **Glass** | Bright bell ticks, shimmering landing | [play](docs/sounds/glass-jump-1-to-3.wav) |
+| **Droplet** | A drop into still water | [play](docs/sounds/droplet-jump-1-to-3.wav) |
+| **Pebble** | Tiny pops that fall in pitch | [play](docs/sounds/pebble-jump-1-to-3.wav) |
+| **Air** | Short, fine puffs of air | [play](docs/sounds/air-jump-1-to-3.wav) |
 
 The samples are exported straight from the engine (`hyprdows-engine.exe --export-sounds <dir>`).
 
@@ -133,7 +145,7 @@ All are rebindable (Shortcuts page) and replace the taskbar's Win+number launche
 
 ## How it works
 
-An opaque overlay (kept ready and merely hidden from view between switches, so it never flashes) shows the old desktop, the desktop is switched instantly underneath, and a strip of `[old, intermediates, new]` is slid through along one bezier curve while the new desktop updates live. A second key press mid-slide continues from the picture on screen. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+An opaque overlay (kept ready and merely hidden from view between switches, so it never flashes) shows the old desktop, the desktop is switched instantly underneath, and a shader plays the transition between the two pictures along the chosen curve. A second key press mid-slide continues from the picture on screen. The keyboard hook lives on its own thread with a Raw Input watchdog, and the app talks to the engine over two named pipes so the engine never blocks on the UI. Details, thread model and the undocumented COM slots: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Troubleshooting
 
@@ -147,7 +159,7 @@ Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (Genera
 
 - Tested on Windows 11 Insider build 26300 with one 1920×1080 monitor. The animation currently draws on the primary monitor only; HDR displays fall back to Windows' native animation. Other builds and multi-monitor setups are untested.
 - The virtual desktop COM interfaces are **undocumented** and can change between Windows builds; if one does, the engine reports it in `engine.log`.
-- Desktops you pass over show their last snapshot (frozen); one that Hyprdows has never seen is left out of the slide.
+- Desktops you pass over show their last snapshot (frozen); one that Hyprdows has never seen is left out of the slide. The new desktop is a still picture until the transition ends.
 - While an app running as administrator has focus, Windows does not deliver hotkeys to Hyprdows, and such windows can't be moved or pinned.
 - App rules apply to windows opened after Hyprdows started, once per window.
 - The setup check cannot see other programs' keyboard hooks, only registered hotkeys and known apps.
@@ -170,6 +182,8 @@ Issues and PRs are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). The history 
 ## Credits
 
 Interface layout of the undocumented virtual desktop API: [MScholtes/VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) and [Ciantic/VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor). Inspired by [Hyprland](https://hypr.land/)'s workspace animations.
+
+Water ripple and Ribbed glass are adapted from [gl-transitions](https://github.com/gl-transitions/gl-transitions) (Paweł Płóciennik and gre, MIT); recorded sounds by [Kenney](https://kenney.nl) (CC0). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 

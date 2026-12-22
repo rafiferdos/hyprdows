@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.0
+**Smoother**
+- The start of a switch no longer stutters. 2.2 lost two or three refreshes in a row there, every time. In 100 measured switches on an integrated GPU, 2.3 never lost two in a row (`--bench`).
+- A late first frame delays the motion instead of skipping the start of the curve.
+- Transitions are drawn by GPU shaders. If a GPU cannot keep up, the effects step down by themselves; without a graphics driver, Windows' own animation is used.
+
+**14 transitions**
+- Minimal: Slide, Slide up, Fade, Slide and fade, Parallax, Zoom. Modern: Curtain, Card deck, Circle reveal, Whip. Fancy: Cube, Liquid, Water ripple, Ribbed glass.
+- The Animation page shows each one with moving pictures made by the real effects.
+
+**10 curves that feel different**
+- New: Spring, Bounce, Anticipate, Glide, Cinematic. Snappy and Overshoot are redone. Every preset brings its own duration, and a test keeps any two from becoming alike.
+- If you used Snappy or Overshoot, you now get the new shape with the duration you had. Curves you drew yourself are untouched.
+
+**12 sound packs in stereo**
+- New: Swoosh, Deep sweep, Key press, Wood knock, Light switch, Paper, Droplet, Notes. The first two and Paper travel from ear to ear for as long as the slide lasts.
+- All packs are equally loud now. The four older ones are a little quieter than before at the same volume setting.
+
+**App**
+- New Author page. Screen readers now read the names of buttons with an icon.
+
 ## 2.2.1
 - The desktop popup is now off by default, so only Windows' own desktop name shows. Existing installs keep their saved setting: turn it off under Behavior.
 - Scratchpad notices show even when the popup is off.

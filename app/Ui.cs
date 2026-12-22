@@ -136,6 +136,7 @@ public static class Ui
     public static Button Btn(string text, Action on, string? glyph = null, bool accent = false)
     {
         var b = new Button { Content = glyph == null ? text : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new FontIcon { Glyph = glyph, FontSize = 14 }, new TextBlock { Text = text } } } };
+        AutomationProperties.SetName(b, text); // with an icon, a screen reader finds no text by itself
         if (accent) b.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         b.Click += (_, _) => on(); return b;
     }

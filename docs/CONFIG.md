@@ -16,17 +16,18 @@ Settings live in `%APPDATA%\Hyprdows\config.json` (override the folder with the 
 | `wheel` | `true` | Win + mouse wheel switches desktops |
 | `rules` | `{}` | `{"slack.exe": 4}`: new windows of that program go to desktop 4 |
 | `autostart` | `true` | Start the engine at sign-in (HKCU `Run`) |
-| `animation.mode` | `"hyprdows"` | `"hyprdows"` (GPU slide-through), `"native"`, `"off"` |
-| `animation.style` | `"slide"` | `"slide"` (horizontal) or `"slidevert"` |
+| `animation.mode` | `"hyprdows"` | `"hyprdows"` (GPU transitions), `"native"`, `"off"` |
+| `animation.style` | `"slide"` | `slide`, `slidevert`, `fade`, `slidefade`, `parallax`, `zoom`, `curtain`, `cards`, `iris`, `whip`, `cube`, `liquid`, `ripple`, `glass` |
 | `animation.duration_ms` | `320` | Base time for one desktop (40–3000) |
-| `animation.bezier` | `[0.23, 1, 0.32, 1]` | Cubic-bezier control points `x1, y1, x2, y2`; y may overshoot |
+| `animation.curve` | `"hyprland"` | `hyprland`, `snappy`, `smooth`, `cinematic`, `glide`, `overshoot`, `spring`, `bounce`, `anticipate`, `linear`, or `custom` to use `bezier` |
+| `animation.bezier` | `[0.23, 1, 0.32, 1]` | Your own curve: control points `x1, y1, x2, y2`; y may overshoot |
 | `animation.distance_scale` | `0.35` | Extra duration per desktop passed (fraction of `duration_ms`) |
-| `animation.pass_through` | `true` | Show intermediate desktops flying past; `false` = one direct slide |
-| `sound.pack` | `"detent"` | `detent`, `glass`, `air`, `pebble` or `off` |
+| `animation.pass_through` | `true` | Show intermediate desktops flying past; `false` = one direct slide. Only `slide`, `slidevert`, `cards` and `cube` do this |
+| `sound.pack` | `"detent"` | `detent`, `glass`, `air`, `pebble`, `swoosh`, `deep`, `key`, `wood`, `switch`, `paper`, `droplet`, `notes` or `off` |
 | `sound.volume` | `0.45` | 0–1, perceptual curve |
 | `sound.pitch` | `0` | Semitones, shifts the whole pack |
 | `sound.ticks` | `true` | One tick per desktop passed (off = only the landing sound) |
-| `sound.pan` | `true` | Pan left/right with the direction of travel |
+| `sound.pan` | `true` | Sounds move with the direction of travel |
 | `shortcuts` | see below | List of `{ "action": ..., "keys": ... }` |
 | `launch` | `{}` | `{"2": "msedge.exe"}`: command started when you switch to an empty desktop 2 |
 | `theme` | `"system"` | App only: `system`, `light`, `dark` |

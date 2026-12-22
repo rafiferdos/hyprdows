@@ -78,6 +78,20 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
 
 fn qpc() -> i64 { let mut t = 0i64; unsafe { let _ = QueryPerformanceCounter(&mut t); } t }
 
+/// (quality, slow switches in a row) after one more switch: two slow ones in a row cost one level.
+fn step_down(quality: u8, slow: u8, too_slow: bool) -> (u8, u8) {
+    if !too_slow { (quality, 0) } else if slow + 1 >= 2 && quality > 0 { (quality - 1, 0) } else { (quality, (slow + 1).min(2)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_down;
+    #[test] fn weak_gpus_step_down_and_one_hiccup_does_not() {
+        let run = |slow: &[bool]| slow.iter().fold((2, 0), |(q, s), &x| step_down(q, s, x)).0;
+        assert_eq!(run(&[true, false, true, false]), 2); assert_eq!(run(&[true; 2]), 1); assert_eq!(run(&[true; 4]), 0); assert_eq!(run(&[true; 300]), 0);
+    }
+}
+
 fn refresh_ms() -> f32 { unsafe { let dc = GetDC(None); let hz = GetDeviceCaps(Some(dc), VREFRESH); ReleaseDC(None, dc); 1000.0 / hz.clamp(30, 1000) as f32 } }
 
 fn light_theme() -> bool {
@@ -375,9 +389,9 @@ impl Animator {
     /// Step the effects down on a GPU that cannot keep up.
     fn rate(&mut self, st: &Stats, period: f32) {
         if st.interrupted || st.frames < 8 { return; }
-        if st.ms / st.frames as f32 <= period * 1.5 { self.slow = 0; return; }
-        self.slow += 1;
-        if self.slow >= 2 && self.quality > 0 { self.quality -= 1; self.slow = 0; self.lowered = Instant::now(); crate::config::log(&format!("animation quality lowered to {} ({:.0} ms per frame)", self.quality, st.ms / st.frames as f32)); }
+        let before = self.quality;
+        (self.quality, self.slow) = step_down(self.quality, self.slow, st.ms / st.frames as f32 > period * 1.5);
+        if self.quality < before { self.lowered = Instant::now(); crate::config::log(&format!("animation quality lowered to {} ({:.0} ms per frame)", self.quality, st.ms / st.frames as f32)); }
     }
 }
 
@@ -408,7 +422,8 @@ pub fn watch(secs: u64) -> std::result::Result<(), String> {
     for run in seen.chunk_by(|a, b| ms(a.0, b.0) < 200.0) {
         let gaps: Vec<f32> = run.windows(2).map(|w| ms(w[0].0, w[1].0)).collect(); if gaps.is_empty() { continue; }
         let lost: u32 = run.windows(2).map(|w| (w[1].1.wrapping_sub(w[0].1) & 255).saturating_sub(1)).sum();
-        let worst = gaps.iter().cloned().fold(0.0, f32::max); all.push(worst);
+        // the first frame is still the unmoved desktop: a gap after it is a later start, not a stutter
+        let worst = gaps.iter().skip(1).cloned().fold(0.0, f32::max); all.push(worst);
         println!("{} frames on screen, {lost} lost, worst gap {worst:.1} ms, first gaps {:?}", run.len(), gaps.iter().take(10).map(|g| g.round() as i32).collect::<Vec<_>>());
     }
     all.sort_by(f32::total_cmp);

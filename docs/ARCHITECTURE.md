@@ -29,13 +29,29 @@ Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename
 
 ## Animation
 
-1. One topmost, no-activate overlay window, excluded from capture, is created at startup and stays shown but **cloaked** (`DWMWA_CLOAK`). Showing a hidden window flashed its old swap chain and background.
+1. One topmost, no-activate overlay window is created at startup and stays shown but **cloaked** (`DWMWA_CLOAK`). Showing a hidden window flashed its old swap chain and background.
 2. It draws a pixel-identical copy of the current desktop (DXGI Desktop Duplication frame), presents, then uncloaks.
-3. The desktop is switched instantly underneath (`SwitchDesktop`).
-4. A strip of `[old, cached intermediates…, new]` slides along one cubic-bezier curve (`CopySubresourceRegion`, vsync). The new desktop starts as its cached snapshot and is replaced by live frames presented after the switch. `SwitchDesktop` returns before Explorer has finished, so the overlay is only removed once the old windows are cloaked, the new ones are not, and a later frame is in the picture (waiting at most 250 ms).
-5. A new switch mid-slide stops the loop with the overlay up; the next run uses the picture on screen as its first tile. Otherwise the overlay is cloaked again.
+3. The desktop is switched instantly underneath (`SwitchDesktop`). The overlay is excluded from capture at this point, so duplication sees the new desktop below it. One frame composed after Explorer has finished becomes the target picture (usually 15 ms after the switch; the remembered picture is used if it takes over 45 ms).
+4. A pixel shader (`fx.hlsl`, one entry point per style, compiled on first use) plays the transition over `[old, remembered intermediates…, new]` along the curve, one frame per compositor tick.
+5. The last picture stays until the old windows are cloaked, the new ones are not, and that state has been composed (at most 250 ms). Then the overlay is cloaked again. A new switch mid-way stops the loop with the overlay up; the next run starts from the picture on screen.
 
-Each switch logs `first motion`, frame count and worst frame gap; `--selftest` fails if they regress. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.
+What made it smooth, found by measuring on an integrated GPU at 100 Hz:
+
+- The swap chain uses the copy (blt) model. With a flip-model one Windows changed how it displays the full-screen window during its first frames, which lost 2-3 refreshes on every switch.
+- The overlay is excluded from capture only until the target picture is taken. While it is excluded, Windows composes the desktop twice.
+- Alpha-blended or DirectComposition overlays were much slower (up to 120 ms for a frame).
+- During the first 100 ms the animation clock advances at most 1.25 refreshes per frame, so a late frame delays the motion instead of skipping it.
+
+Presets live in `engine/presets/*.json` (written by `tools/make_curves.py`) and are embedded in both programs. `curves.rs` turns them into positions: overshoot and bounce are measured in one screen, however far the jump. If frames take longer than 1.5 refreshes in two switches in a row, `quality` drops (full, reduced, plain slide) for ten minutes. With no hardware adapter the animator declines and Windows' animation is used. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.
+
+Checks:
+
+| Command | What it does |
+|---|---|
+| `--selftest-fx` | Off-screen, on the GPU and on Windows' software renderer: every style must start and end on exactly the real pictures. Prints ms per frame |
+| `--bench N [idle_ms] [style]` | N switches there and back, with numbered frames that a second process (`--watch`) reads from the screen: frames lost and worst gap |
+| `--selftest` | Switching, retargeting, rules, scratchpad, popup, and the frame gap as seen on screen |
+| `--render-clips` | Film strips for the app's pictures (`tools/make_clips.py`) |
 
 ## Other parts
 
@@ -60,4 +76,4 @@ If a Windows build changes these, update `engine/src/vd.rs`.
 
 ## Sounds
 
-Procedurally synthesized at startup (`engine/src/audio.rs`) and played through XAudio2 voices with per-play volume (perceptual curve), pitch (`SetFrequencyRatio`) and equal-power pan. `hyprdows-engine.exe --export-sounds <dir>` writes them as WAV (`docs/sounds`). Design notes: short (40–160 ms), soft transient, neutral tone, repeatable; guided by [Material Design sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html).
+`engine/src/audio.rs`: synthesized, or cut from CC0 recordings (`tools/make_sounds.py`), as stereo buffers played through XAudio2. Every play is placed in space first (level, a low-pass and up to 0.6 ms delay on the far ear), fixed or moving. A travelling sound is made for the length of the slide. All packs are levelled to the same K-weighted loudness; tests check loudness, clipping, travel direction and that no two packs are alike. `hyprdows-engine.exe --export-sounds <dir>` writes a 1 → 3 jump of each as WAV (`docs/sounds`). Design notes: short (40–160 ms), soft transient, neutral tone, repeatable; guided by [Material Design sound guidance](https://m2.material.io/design/sound/applying-sound-to-ui.html).
