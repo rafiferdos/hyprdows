@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  /* From the icon: #10A396 and #FF7A45. Orange marks the one main action and the active item, teal everything small. */
+  --background: oklch(0.988 0.003 190);
+  --foreground: oklch(0.22 0.02 200);
+  --card: oklch(0.955 0.006 190);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.955 0.006 190);
+  --muted-foreground: oklch(0.47 0.02 200);
+  --border: oklch(0.89 0.008 190);
+  --primary: #ff7a45;
+  --primary-foreground: oklch(0.2 0.02 200);
+  --teal: #0a7268;
+  --ring: #0a7268;
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-teal: var(--teal);
+  --color-ring: var(--ring);
+  --radius-stage: 1.25rem;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { color-scheme: light; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--background); color: var(--foreground); }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button { cursor: pointer; }
+  a, button { touch-action: manipulation; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+}
+
+/* A key of the keyboard, sized by the text around it. */
+@utility key {
+  display: inline-block;
+  padding: 0.08em 0.38em 0.12em;
+  border: 1px solid var(--border);
+  border-bottom-width: max(2px, 0.055em);
+  border-radius: 0.24em;
+  background: white;
+  font-family: inherit;
+  line-height: 1.12;
+}
+
+@utility wrap-page {
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+}

@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://hyprdows.vercel.app"><b>Website</b></a> ·
   <a href="#all-features">All features</a> ·
   <a href="#thirteen-carousels">Carousels</a> ·
   <a href="#install">Install</a> ·
