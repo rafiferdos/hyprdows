@@ -85,13 +85,18 @@ static ALT_SINCE: AtomicU64 = AtomicU64::new(0);
 static ALT_DOWN: AtomicBool = AtomicBool::new(false);
 static TAB_LAST: AtomicU64 = AtomicU64::new(0);
 /// the self-test holds a key that is not there
-pub static ALT_FAKE: AtomicBool = AtomicBool::new(false);
+static ALT_FAKE: AtomicBool = AtomicBool::new(false);
 /// Tab held down goes on by itself, at a pace that can be followed
 const TAB_REPEAT_MS: u64 = 170;
 
-/// Alt is still down since Alt+Tab. If its key-up was lost, the state of the keyboard decides.
-pub fn alt_held() -> bool { let s = ALT_SINCE.load(Ordering::SeqCst); ALT_FAKE.load(Ordering::SeqCst) || s != 0 && (async_down(0x12) || now_ms().saturating_sub(s) <= BURST_MS) }
-pub fn alt_done() { ALT_SINCE.store(0, Ordering::SeqCst); }
+/// Alt is still down since this Alt+Tab (`session` = when it started). If its key-up was lost, the state of the keyboard decides.
+pub fn alt_held(session: u64) -> bool { session != 0 && ALT_SINCE.load(Ordering::SeqCst) == session && (ALT_FAKE.load(Ordering::SeqCst) || async_down(0x12) || held_for(session) <= BURST_MS) }
+/// Done with this one. A newer one, begun meanwhile, goes on.
+pub fn alt_done(session: u64) { let _ = ALT_SINCE.compare_exchange(session, 0, Ordering::SeqCst, Ordering::SeqCst); }
+pub fn held_for(session: u64) -> u64 { now_ms().saturating_sub(session) }
+/// Hold and release Alt without a keyboard, for the self-test and for showing a carousel from the app. Returns the session.
+pub fn fake_down() -> u64 { let s = now_ms().max(ALT_SINCE.load(Ordering::SeqCst) + 1); ALT_FAKE.store(true, Ordering::SeqCst); ALT_SINCE.store(s, Ordering::SeqCst); s }
+pub fn fake_up() { ALT_FAKE.store(false, Ordering::SeqCst); ALT_SINCE.store(0, Ordering::SeqCst); }
 
 fn now_ms() -> u64 { unsafe { GetTickCount64() } }
 fn async_down(vk: u32) -> bool { unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 } }
@@ -144,7 +149,7 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             if matches!(vk, 0xA4 | 0xA5 | 0x12) {
                 // left Alt goes down: Alt+Tab may follow, so look at the screen now
                 if is_down { if !ALT_DOWN.swap(true, Ordering::Relaxed) && vk != 0xA5 && ALT_TAB.load(Ordering::Relaxed) && active() { worker::send(Cmd::Warm); } }
-                else { ALT_DOWN.store(false, Ordering::Relaxed); alt_done(); }
+                else { ALT_DOWN.store(false, Ordering::Relaxed); ALT_SINCE.store(0, Ordering::SeqCst); }
             }
             if vk == 0x5B || vk == 0x5C {
                 if is_down { if !WIN_DOWN.swap(true, Ordering::Relaxed) { MASKED.store(false, Ordering::Relaxed); if active() { worker::send(Cmd::Warm); if WHEEL.load(Ordering::Relaxed) { post(WM_WHEEL_ON); } } } } else { WIN_DOWN.store(false, Ordering::Relaxed); post(WM_WHEEL_OFF); }
@@ -158,7 +163,8 @@ unsafe extern "system" fn ll_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                             if repeat && now.saturating_sub(TAB_LAST.load(Ordering::Relaxed)) < TAB_REPEAT_MS { return LRESULT(1); }
                             TAB_LAST.store(now, Ordering::Relaxed); if !repeat { held.add(vk, now); } drop(held);
                             // the program in front must not take the lone Alt for a call to its menu
-                            if since == 0 { ALT_SINCE.store(now, Ordering::SeqCst); mask(); }
+                            // (and a bare Alt+Shift would change the keyboard language)
+                            if since == 0 { ALT_SINCE.store(now, Ordering::SeqCst); } if since == 0 || mods & MOD_SHIFT != 0 { mask(); }
                             worker::send(Cmd::AltTab(if mods & MOD_SHIFT != 0 { -1 } else { 1 }, if since == 0 { now } else { since })); return LRESULT(1);
                         }
                         if repeat { return LRESULT(1); } // auto-repeat of a press we already handled

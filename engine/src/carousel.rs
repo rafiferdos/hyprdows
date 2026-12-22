@@ -78,7 +78,7 @@ pub fn spot(style: usize, k: usize, n: usize, turn: f32, aspect: f32, v: &View) 
     let mut alpha = 1.0;
     if style != 0 { d = lo + (d - lo).rem_euclid(nf); if style != 4 { alpha = step(0.0, if lo == -0.6 { 0.25 } else { 0.4 }, (d - lo).min(lo + nf - d)); } }
     let q = d.abs(); let f = (1.0 - q).clamp(0.0, 1.0); let c = d.clamp(-1.0, 1.0); let ahead = d.max(0.0); let gone = (-d).max(0.0);
-    let (mut x, mut y, mut z, mut yaw, mut pitch, mut roll, mut s) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0f32); // x, z in widths, y in heights
+    let (mut x, mut y, mut yaw, mut pitch, mut roll, mut s) = (0.0, 0.0, 0.0, 0.0, 0.0, 1.0f32); let mut z: f32; // x, z in widths, y in heights
     match style {
         1 => { x = (c * 0.34 + (d - c) * 0.10) * sp; z = q.min(1.0) * 0.20 + (q - 1.0).max(0.0) * 0.05; yaw = -c * 1.08; s = 0.95; }
         2 => { x = 0.13 * ahead + 0.05 * (ahead * 0.8).sin() - 0.35 * gone; y = -0.13 * ahead; z = 0.46 * ahead - 0.85 * gone; yaw = -0.12 * ahead.min(1.0); s = 0.95; }

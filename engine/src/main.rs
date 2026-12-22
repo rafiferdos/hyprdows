@@ -131,7 +131,7 @@ fn selftest() -> i32 {
     let mut log = std::fs::File::create(std::env::current_exe().unwrap().with_file_name("selftest.log")).unwrap();
     let mut fails = 0;
     let mut check = |name: &str, ok: bool, extra: String| { if !ok { fails += 1; } let l = format!("{} {name} {extra}", if ok { "PASS" } else { "FAIL" }); println!("{l}"); let _ = writeln!(log, "{l}"); };
-    let mut cfg = Config::default(); cfg.sound.volume = 0.2;
+    let mut cfg = Config::default(); cfg.sound.volume = 0.2; cfg.skip_anim_fullscreen = false; // whatever is in front while this runs
     let mut w = match worker::Worker::new(cfg) { Ok(w) => w, Err(e) => { println!("FAIL init {e}"); return 1; } };
     check("interfaces", true, String::new());
     check("animator", w.has_animator(), String::new());
@@ -212,7 +212,7 @@ fn selftest() -> i32 {
         use overview::Ev::*;
         std::env::set_var("HYPRDOWS_OVERVIEW_ONLY", "hyprdows ov");
         let pump = |ms: u64| { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < ms as u128 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(5)); } };
-        let mut c = Config::default(); c.sound.pack = "off".into(); c.workspace_style = "hyprland".into(); w.cfg = c; w.apply_settings();
+        let mut c = Config::default(); c.sound.pack = "off".into(); c.skip_anim_fullscreen = false; c.workspace_style = "hyprland".into(); w.cfg = c; w.apply_settings();
         let ids = w.vd.ids().unwrap(); let n = ids.len();
         let wins: Vec<HWND> = (0..16).map(|i| CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), &HSTRING::from(format!("hyprdows ov {}", ["amber", "birch", "cedar", "dune"][i % 4])), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 80 + (i as i32 / 4) * 160, 80 + (i as i32 / 4) * 70, 900, 600, None, None, None, None).unwrap()).collect();
         pump(300);
@@ -272,9 +272,9 @@ fn selftest() -> i32 {
         check("a quick Alt+Tab goes to another workspace", GetForegroundWindow() == wins[1] && w.vd.current().unwrap() == there && !w.overlay_up(), String::new()); w.go_exact(start).unwrap(); pump(150);
         // hold Alt, and what is pressed meanwhile: ms after the first Tab
         let hold = |w: &mut worker::Worker, keys: Vec<(u64, Cmd)>, until: u64| {
-            input::ALT_FAKE.store(true, Ordering::SeqCst); worker::send(Cmd::Warm);
-            let t = std::thread::spawn(move || { let mut at = 0; for (ms, c) in keys { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; worker::send(c); } std::thread::sleep(std::time::Duration::from_millis(until - at)); input::ALT_FAKE.store(false, Ordering::SeqCst); });
-            w.handle(Cmd::AltTab(1, 9)); let _ = t.join(); pump(200); w.last_overview
+            let session = input::fake_down(); worker::send(Cmd::Warm);
+            let t = std::thread::spawn(move || { let mut at = 0; for (ms, c) in keys { std::thread::sleep(std::time::Duration::from_millis(ms - at)); at = ms; worker::send(match c { Cmd::AltTab(d, _) => Cmd::AltTab(d, session), c => c }); } std::thread::sleep(std::time::Duration::from_millis(until - at)); input::fake_up(); });
+            w.last_overview = Default::default(); w.handle(Cmd::AltTab(1, session)); let _ = t.join(); pump(200); w.last_overview
         };
         let order = |v: &[HWND]| for &h in v.iter().rev() { worker::came_to_front(h); };
         worker::RECENT.lock().unwrap().clear(); use_(&[wins[4]]); pump(100); order(&[wins[4], wins[0], wins[1], wins[2], wins[5]]);
@@ -282,7 +282,15 @@ fn selftest() -> i32 {
         check("Alt held: Tab, Tab, Tab, Shift+Tab, let go", GetForegroundWindow() == wins[1] && w.vd.current().unwrap() == there && r.clean && r.windows == 16 && !w.overlay_up(), format!("worst gap turning {:.1} ms, shown after {:.0} ms", r.ring_gap, r.first_ms)); w.go_exact(start).unwrap();
         use_(&[wins[4]]); pump(100); let r = hold(&mut w, vec![(600, Cmd::AltKey(0x1B))], 1500);
         check("Esc while Alt is held stays here", GetForegroundWindow() == wins[4] && w.vd.current().unwrap() == start && r.clean && !w.overlay_up(), String::new());
-        for ms in [100, 130, 200, 300] { use_(&[wins[0], wins[4]]); pump(100); let r = hold(&mut w, vec![], ms); check(&format!("Alt let go after {ms} ms"), GetForegroundWindow() == wins[0] && r.clean && !w.overlay_up(), String::new()); }
+        for ms in [60, 100, 130, 160, 200, 300, 600] {
+            use_(&[wins[8], wins[4]]); pump(150); let r = hold(&mut w, vec![], ms); let shown = r.first_ms > 0.0;
+            check(&format!("Alt let go after {ms} ms"), GetForegroundWindow() == wins[8] && !w.overlay_up() && (!shown || r.clean && r.leave_ms < 330.0), if shown { format!("carousel shown, gone {:.0} ms later, worst gap {:.1} ms", r.leave_ms, r.close_gap) } else { "no carousel".into() });
+        }
+        // tap to another workspace, and while that slides hold Alt and press Tab twice
+        let far = w.vd.window_desktop(wins[1]).and_then(|d| ids.iter().position(|i| *i == d)).unwrap(); order(&[wins[4], wins[1], wins[8], wins[5]]);
+        let t = std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(100)); let s = input::fake_down(); worker::send(Cmd::AltTab(1, s)); std::thread::sleep(std::time::Duration::from_millis(300)); worker::send(Cmd::AltTab(1, s)); std::thread::sleep(std::time::Duration::from_millis(900)); input::fake_up(); });
+        w.last_overview = Default::default(); w.handle(Cmd::AltTab(1, 5)); w.drain(); let _ = t.join(); w.drain(); pump(200);
+        check("Alt+Tab again while the last one still slides", far != start && w.last_overview.windows == 16 && GetForegroundWindow() == wins[8] && !w.overlay_up(), format!("{} windows shown", w.last_overview.windows)); w.go_exact(start).unwrap(); pump(100);
         // the window that would be next is closed by its program
         worker::RECENT.lock().unwrap().clear(); use_(&[wins[4]]); pump(100); order(&[wins[4], wins[8], wins[0]]); let dying = wins[8].0 as isize;
         let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(700)); let _ = PostMessageW(Some(HWND(dying as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); });
@@ -352,7 +360,7 @@ fn bench_alttab(only: String) -> i32 {
         let pump = |ms: u64| { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < ms as u128 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(5)); } };
         pump(300); for (i, &h) in wins.iter().enumerate() { let _ = w.vd.move_window(h, (start + i % n) % n); } pump(300);
         let (tx, rx) = mpsc::channel(); worker::init_tx(tx); w.listen(rx); let mut bad = 0;
-        let run = |w: &mut worker::Worker| { input::ALT_FAKE.store(true, Ordering::SeqCst); let t = std::thread::spawn(|| { for _ in 0..3 { std::thread::sleep(std::time::Duration::from_millis(550)); worker::send(Cmd::AltTab(1, 9)); } std::thread::sleep(std::time::Duration::from_millis(900)); input::ALT_FAKE.store(false, Ordering::SeqCst); }); w.handle(Cmd::Warm); w.handle(Cmd::AltTab(1, 9)); let _ = t.join(); pump(100); };
+        let run = |w: &mut worker::Worker| { let s = input::fake_down(); let t = std::thread::spawn(move || { for _ in 0..3 { std::thread::sleep(std::time::Duration::from_millis(550)); worker::send(Cmd::AltTab(1, s)); } std::thread::sleep(std::time::Duration::from_millis(900)); input::fake_up(); }); w.handle(Cmd::Warm); w.handle(Cmd::AltTab(1, s)); let _ = t.join(); pump(100); };
         run(&mut w); let _ = w.go_exact(start); // pictures of all windows are there from now on, as in daily use
         for p in carousel::presets().iter().filter(|p| only.is_empty() || p.id == only) {
             w.cfg.carousel.style = p.id.clone(); let (out, worst) = on_screen(&mut w, 4, |w| run(w)); let r = w.last_overview; let sum = |k: usize| out.lines().filter(|l| l.contains(" lost,")).filter_map(|l| l.split_whitespace().nth(k)?.parse::<u32>().ok()).sum::<u32>();

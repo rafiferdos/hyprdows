@@ -323,10 +323,7 @@ impl Animator {
     /// Change the desktop under the overlay and, with `capture`, take a picture of the finished new one.
     pub fn swap<'a>(&mut self, to: u128, capture: bool, st: &mut Stats, switch: &mut dyn FnMut() -> bool, settled: &'a dyn Fn() -> bool) -> std::result::Result<Settle<'a>, String> {
         let known = self.snaps.contains_key(&to);
-        if capture { self.warm(); } // drain, so only frames presented after the switch count
-        let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
-        let mut s = Settle { at: qpc(), freq, period: refresh_ms(), done: None, settled };
-        if !switch() { return Err("switch failed".into()); }
+        let mut s = self.begin_swap(capture, switch, settled)?;
         if capture {
             let limit = Duration::from_millis(if known { 45 } else { 90 });
             let t0 = Instant::now(); let mut any = false;
@@ -342,6 +339,23 @@ impl Animator {
         }
         self.hide_from_capture(false);
         Ok(s)
+    }
+
+    fn begin_swap<'a>(&mut self, capture: bool, switch: &mut dyn FnMut() -> bool, settled: &'a dyn Fn() -> bool) -> std::result::Result<Settle<'a>, String> {
+        if capture { self.warm(); } // drain, so only frames presented after the switch count
+        let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
+        let s = Settle { at: qpc(), freq, period: refresh_ms(), done: None, settled };
+        if switch() { Ok(s) } else { Err("switch failed".into()) }
+    }
+    /// Like `swap`, without waiting for the picture: ask `late` for it once per frame, so that what is on screen keeps moving.
+    pub fn swap_moving<'a>(&mut self, switch: &mut dyn FnMut() -> bool, settled: &'a dyn Fn() -> bool) -> std::result::Result<Settle<'a>, String> { self.hide_from_capture(true); self.begin_swap(true, switch, settled) }
+    /// The finished new desktop, once, as soon as it has been seen.
+    pub fn late(&mut self, to: u128, s: &mut Settle) -> Option<Tex> {
+        for _ in 0..3 {
+            let done = s.check(); let at = self.grab(0)?;
+            if at > s.at && done.is_some_and(|d| s.since(at) > d + s.period) { let t = self.store(to).ok()?; self.hide_from_capture(false); return Some(t); }
+        }
+        None
     }
 
     /// Run one switch. `switch` performs the instant desktop switch once the overlay is up.

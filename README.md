@@ -27,7 +27,7 @@
   <img src="docs/img/alt-tab.gif" alt="Alt+Tab replacement for Windows 11: open windows circle a planet, spiral out of a black hole, climb a helix and fan out like a hand of cards" width="860">
 </p>
 
-<p align="center"><sub>Globe, Vortex, Helix and Card Fan, drawn by the engine over made-up windows. On your PC they are your real windows, live.</sub></p>
+<p align="center"><sub>Globe, Vortex, Helix and Card Fan, drawn by the engine over made-up windows. On your PC they are your real windows.</sub></p>
 
 ---
 
@@ -224,6 +224,7 @@ The Win shortcuts are rebindable (Shortcuts page) and replace the taskbar's Win+
 
 <p align="center">
   <img src="docs/img/app-home.png" alt="Hyprdows Home page: current desktop, desktop buttons, the choice of style and quick settings" width="49%">
+  <img src="docs/img/app-carousel.png" alt="Hyprdows Carousel page: the Alt+Tab switch and thirteen moving previews" width="49%">
   <img src="docs/img/app-overview.png" alt="Hyprdows Overview page: layouts and opening animations as pictures" width="49%">
   <img src="docs/img/app-setup.png" alt="Hyprdows setup: Windows style or Hyprland style, and conflicting shortcuts with a choice for each" width="49%">
   <img src="docs/img/app-animation.png" alt="Hyprdows Animation page: live preview above a gallery of transitions" width="49%">
@@ -297,6 +298,7 @@ Everything the engine does is written to `%APPDATA%\Hyprdows\engine.log` (Genera
 
 - Tested on Windows 11 Insider build 26300 with one 1920×1080 monitor. Transitions and the overview are drawn on the primary monitor only; HDR displays fall back to Windows' native animation and Task View. Other builds and multi-monitor setups are untested.
 - The virtual desktop interfaces are **undocumented** and can change between Windows builds; if one does, the engine reports it in `engine.log`. The same goes for the switch that keeps all apps on the taskbar.
+- Alt+Tab lists windows of every monitor, but the carousel is drawn on the main one. Only the window in front is live there, the others show their last picture. A minimized window shows its last picture or its icon.
 - Clicking an app of another workspace on the taskbar goes there at once, without a transition. The three-finger swipe still opens Task View.
 - With a different wallpaper on each desktop, the overview and the two glides show the one of the current desktop for all of them.
 - Desktops you pass over show their last snapshot (frozen); one that Hyprdows has never seen is left out of the slide. The new desktop is a still picture until the transition ends.

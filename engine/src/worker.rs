@@ -194,6 +194,8 @@ pub fn is_fullscreen() -> bool {
     unsafe {
         let h = GetForegroundWindow(); if h.0.is_null() { return false; }
         if matches!(class_name(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") { return false; }
+        // a maximized window is as large when the taskbar hides itself
+        if IsZoomed(h).as_bool() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { return false; }
         let mut r = RECT::default(); let _ = GetWindowRect(h, &mut r);
         r.left <= 0 && r.top <= 0 && r.right >= GetSystemMetrics(SM_CXSCREEN) && r.bottom >= GetSystemMetrics(SM_CYSCREEN)
     }
@@ -243,6 +245,8 @@ impl Worker {
 
     /// the self-test sends commands the way the hook does
     pub fn listen(&mut self, rx: Receiver<Cmd>) { self.rx = Some(rx); }
+    /// handle what has come in, as `run` does
+    pub fn drain(&mut self) { let v: Vec<Cmd> = self.rx.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default(); for c in coalesce(v) { if c.is_switch() { SWITCHES.fetch_sub(1, Ordering::SeqCst); } self.handle(c); } }
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
     pub fn has_audio(&self) -> bool { self.audio.is_some() }
 
@@ -320,15 +324,15 @@ impl Worker {
             // Win went down: grab the screen now, and remember it (Win+Tab and Ctrl+Win+arrows start here too)
             Cmd::Warm => { if let Ok(id) = self.vd.current_id() { if let Some(a) = self.anim.as_mut() { a.warm(); a.snapshot(id.to_u128()); if self.cfg.draws_windows() || self.cfg.animation.style.starts_with("glide") { a.wall.refresh(&a.dev); } } } }
             Cmd::Overview => self.overview()?,
-            Cmd::AltTab(steps, _) => self.switcher(steps)?,
+            Cmd::AltTab(steps, session) => self.switcher(steps, session)?,
             Cmd::AltKey(_) => {}
             Cmd::TryCarousel => {
-                crate::input::ALT_FAKE.store(true, Ordering::SeqCst);
-                std::thread::spawn(|| {
-                    for ms in [900, 800, 800] { std::thread::sleep(Duration::from_millis(ms)); if !crate::overview::is_open() { break; } send(Cmd::AltTab(1, 0)); }
-                    std::thread::sleep(Duration::from_millis(1100)); if crate::overview::is_open() { send(Cmd::AltKey(0x1B)); std::thread::sleep(Duration::from_millis(300)); } crate::input::ALT_FAKE.store(false, Ordering::SeqCst);
+                let session = crate::input::fake_down();
+                std::thread::spawn(move || {
+                    for ms in [900, 800, 800] { std::thread::sleep(Duration::from_millis(ms)); if !crate::overview::is_open() { break; } send(Cmd::AltTab(1, session)); }
+                    std::thread::sleep(Duration::from_millis(1100)); if crate::overview::is_open() { send(Cmd::AltKey(0x1B)); std::thread::sleep(Duration::from_millis(300)); } crate::input::fake_up();
                 });
-                self.switcher(1)?;
+                self.switcher(1, session)?;
             }
             Cmd::Left(h) => { if self.cfg.draws_windows() && !is_fullscreen() && unsafe { !IsIconic(HWND(h as *mut _)).as_bool() } { self.fresh = self.anim.as_ref().and_then(|a| crate::overview::Fresh::begin(a, h)); } }
             Cmd::Goto(n) => self.go(n)?,
@@ -454,7 +458,8 @@ impl Worker {
     pub fn apply_settings(&mut self) {
         crate::input::ENGINE_ON.store(self.cfg.engine_enabled, Ordering::SeqCst);
         crate::input::WHEEL.store(self.cfg.wheel, Ordering::SeqCst);
-        crate::input::ALT_TAB.store(self.cfg.engine_enabled && self.cfg.carousel.alt_tab, Ordering::SeqCst);
+        // without a way to draw it (HDR, no graphics driver) Windows' own Alt+Tab stays
+        crate::input::ALT_TAB.store(self.cfg.engine_enabled && self.cfg.carousel.alt_tab && self.anim.is_some(), Ordering::SeqCst);
         crate::input::SKIP_FULLSCREEN.store(self.cfg.skip_anim_fullscreen, Ordering::SeqCst);
         let has = !self.cfg.rules.is_empty();
         // rules are about windows opened from now on, never about the ones already there
@@ -478,8 +483,8 @@ impl Worker {
     }
 
     /// Alt+Tab. A quick tap goes straight to the last window; if Alt stays down the carousel opens.
-    pub fn switcher(&mut self, mut steps: i32) -> Result<(), String> {
-        const TAP: Duration = Duration::from_millis(80);
+    pub fn switcher(&mut self, mut steps: i32, session: u64) -> Result<(), String> {
+        const TAP_MS: u64 = 150; // since the key went down: most taps are shorter, and a carousel that only flashes up is in the way
         let t0 = Instant::now(); (self.prime, self.fresh) = (None, None); self.vd.wait_native();
         let ids = self.vd.ids()?; let here = self.vd.current_id()?; let cur = ids.iter().position(|i| *i == here).ok_or("current desktop not in list")?;
         let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32) };
@@ -487,32 +492,35 @@ impl Worker {
         let listed = t0.elapsed(); let (mut later, mut cancel) = (vec![], false);
         loop {
             while let Some(c) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) {
-                if c.is_switch() { SWITCHES.fetch_sub(1, Ordering::SeqCst); }
-                match c { Cmd::AltTab(d, _) => steps += d, Cmd::AltKey(0x1B) => cancel = true, Cmd::AltKey(_) | Cmd::Warm | Cmd::Left(_) => {} c => later.push(c) }
+                match c { Cmd::AltTab(d, s) if s == session => { SWITCHES.fetch_sub(1, Ordering::SeqCst); steps += d; } Cmd::AltKey(0x1B) => cancel = true, Cmd::AltKey(_) | Cmd::Warm | Cmd::Left(_) => {} c => later.push(c) }
             }
-            if cancel || !crate::input::alt_held() || t0.elapsed() >= TAP { break; }
+            if cancel || !later.is_empty() || !crate::input::alt_held(session) || crate::input::held_for(session) >= TAP_MS { break; }
             std::thread::sleep(Duration::from_millis(2));
         }
-        if wins.is_empty() || cancel { crate::input::alt_done(); for c in later { self.handle(c); } return Ok(()); }
+        if wins.is_empty() || cancel { crate::input::alt_done(session); self.handle_later(later); return Ok(()); }
         // the window in use is the first one; if there is none, going on starts at the first
         let base = if in_use || steps < 0 { 0 } else { -1 }; let target = &wins[(base + steps as isize).rem_euclid(wins.len() as isize) as usize]; let (hwnd, desk) = (target.hwnd, target.desk);
-        if crate::input::alt_held() {
+        if crate::input::alt_held(session) {
             if self.anim.as_ref().is_some_and(|a| a.overlay_up()) { if let Some(a) = self.anim.as_mut() { a.release(); } }
-            if let Err(e) = self.show(Some(crate::overview::Switch { wins, base, steps: steps as isize })) { crate::config::log(&format!("carousel failed ({e}), going to the window directly")); self.jump(hwnd, desk, cur)?; }
+            if let Err(e) = self.show(Some(crate::overview::Switch { wins, base, steps: steps as isize, session })) { crate::config::log(&format!("carousel failed ({e}), going to the window directly")); self.jump(hwnd, desk, cur)?; }
         } else {
             self.jump(hwnd, desk, cur)?;
             crate::config::log(&format!("alt+tab: {} windows listed in {:.0} ms, at {} after {:.0} ms", wins.len(), listed.as_secs_f32() * 1000.0, exe_name(HWND(hwnd as *mut _)), t0.elapsed().as_secs_f32() * 1000.0));
         }
-        crate::input::alt_done();
-        for c in later { self.handle(c); }
+        crate::input::alt_done(session);
+        self.handle_later(later);
         Ok(())
     }
+
+    /// Commands that came in during another one. They still count as waiting, which hurries the one before them.
+    fn handle_later(&mut self, v: Vec<Cmd>) { for c in v { if c.is_switch() { SWITCHES.fetch_sub(1, Ordering::SeqCst); } self.handle(c); } }
 
     /// Go to a window without showing anything but the usual change of the desktop.
     fn jump(&mut self, h: isize, desk: Option<usize>, cur: usize) -> Result<(), String> {
         self.last_jump = Some(h);
-        if let Some(d) = desk.filter(|&d| d != cur) { self.land = Some(h); let r = self.go_inner(d, false); self.land = None; r?; }
-        if SWITCHES.load(Ordering::SeqCst) == 0 { bring(h); }
+        // (on the way to another desktop it is activated as soon as that is there)
+        if let Some(d) = desk.filter(|&d| d != cur) { self.land = Some(h); let r = self.go_inner(d, false); self.land = None; r?; if SWITCHES.load(Ordering::SeqCst) > 0 { return Ok(()); } }
+        bring(h);
         Ok(())
     }
 
@@ -542,7 +550,7 @@ impl Worker {
             Ok((later, rep)) => {
                 self.last_overview = rep; self.sync();
                 if SWITCHES.load(Ordering::SeqCst) == 0 && self.vd.current_id()? != from { self.launch_if_empty(self.vd.current()?); }
-                for c in later { self.handle(c); }
+                self.handle_later(later);
             }
             Err(e) => return Err(e),
         }
