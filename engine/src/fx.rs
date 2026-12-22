@@ -203,17 +203,16 @@ pub fn selftest(kind: D3D_DRIVER_TYPE, label: &str, w: u32, h: u32) -> Res<i32> 
 }
 
 /// `--render-clips <in> <out>`: draws every style over the pictures 1.bgra, 2.bgra, 3.bgra (raw pixels) into one raw film
-/// strip per style. tools/make_clips.py makes the pictures and turns the strips into the app's thumbnails.
+/// strip per style, at a constant speed: the app plays them along the chosen curve. tools/make_clips.py makes the pictures and turns the strips into the app's thumbnails.
 pub fn clips(dir: &std::path::Path, out: &std::path::Path, w: u32, h: u32, frames: u32) -> Res<()> {
     let mut b = Bench::new(D3D_DRIVER_TYPE_HARDWARE, w, h)?;
     let tex: Vec<Tex> = (1..=3).map(|i| { let f = std::fs::read(dir.join(format!("{i}.bgra"))).map_err(|e| e.to_string())?; if f.len() != (w * h * 4) as usize { return Err("wrong picture size".into()); } b.picture(&f.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>()) }).collect::<Res<_>>()?;
     for s in crate::curves::styles() {
         let cfg = AnimCfg { style: s.id.clone(), curve: s.curve.clone(), ..Default::default() };
-        let n = if s.pass { 3 } else { 2 }; let motion = crate::curves::Motion::new(&cfg, (n - 1) as f32);
-        let mut film = Vec::new(); let mut last = 0.0;
+        let n = if s.pass { 3 } else { 2 }; let mut film = Vec::new();
         for f in 0..frames {
-            let raw = f as f32 / (frames - 1) as f32; let pos = motion.pos(&cfg, raw);
-            let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir: 1, vel: pos - last, quality: 2, ptr: [0.62, 0.42], ink: ink(true), cfg: &cfg }; last = pos;
+            let raw = f as f32 / (frames - 1) as f32; let pos = raw * (n - 1) as f32;
+            let m = Moment { style: &s.id, strip: &tex[..n], pos, raw, dir: 1, vel: 0.1 * (raw * 3.1416).sin(), quality: 2, ptr: [0.62, 0.42], ink: ink(true), cfg: &cfg };
             let v = b.view.clone(); b.r.draw(&v, &m)?; for p in b.read()? { film.extend(p.to_le_bytes()); }
         }
         std::fs::write(out.join(format!("{}.bgra", s.id)), film).map_err(|e| e.to_string())?;

@@ -54,6 +54,9 @@
       <Style x:Key="MiniWindowFocus" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="CornerRadius" Value="2"/></Style>
       <Style x:Key="KeyBox" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/></Style>
       <Style x:Key="CurveLine" TargetType="Path"><Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>
+      <Style x:Key="TopTile" TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}"><Setter Property="VerticalContentAlignment" Value="Top"/></Style>
+      <Style x:Key="CurvePolyline" TargetType="Polyline"><Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>
+      <Style x:Key="Dot" TargetType="Ellipse"><Setter Property="Fill" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>
       <Style x:Key="HandleLine" TargetType="Line"><Setter Property="Stroke" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
       <Style x:Key="GuideLine" TargetType="Line"><Setter Property="Stroke" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/></Style>
       <Style x:Key="GuideFrame" TargetType="Rectangle"><Setter Property="Stroke" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/></Style>

@@ -9,9 +9,10 @@ using Windows.Foundation;
 namespace Hyprdows;
 
 /// Draggable cubic-bezier easing editor (CSS cubic-bezier style). y may overshoot 0..1.
+/// A preset that is not a bezier (spring, bounce) is shown as its plain shape, without handles.
 public sealed class BezierEditor : UserControl
 {
-    const double W = 300, H = 372, Pad = 36, Top = 72, Size = 228, YMin = -0.25, YMax = 1.25;
+    const double W = 300, H = 420, Pad = 55, Top = 156, Size = 190, YMin = -0.3, YMax = 1.75;
     readonly Canvas _cv = new() { Width = W, Height = H };
     readonly Microsoft.UI.Xaml.Shapes.Path _curve = new() { StrokeThickness = 3.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
     readonly Line _l1 = new() { StrokeThickness = 1.5, StrokeDashArray = [3, 3] }, _l2 = new() { StrokeThickness = 1.5, StrokeDashArray = [3, 3] };
@@ -36,7 +37,14 @@ public sealed class BezierEditor : UserControl
 
     static Point P(double x, double y) => new(Pad + x * Size, Top + (1 - y) * Size);
 
-    public void Set(float[] v) { Value = (float[])v.Clone(); Redraw(); }
+    public void Set(float[] v, float[]? points = null)
+    {
+        Value = (float[])v.Clone(); Redraw();
+        foreach (UIElement e in new UIElement[] { _l1, _l2, _h1, _h2 }) e.Visibility = points == null ? Visibility.Visible : Visibility.Collapsed;
+        if (points == null) return;
+        var line = new PolyLineSegment(); for (int i = 1; i < points.Length; i++) line.Points.Add(P(i / (points.Length - 1.0), points[i]));
+        _curve.Data = new PathGeometry { Figures = { new PathFigure { StartPoint = P(0, points[0]), Segments = { line } } } };
+    }
 
     void Redraw()
     {

@@ -1,14 +1,16 @@
-"""Draws the thumbnails of the transition picker with the engine's real shaders: app/Assets/clips/<style>.jpg.
+"""Draws the pictures of the Animation page with the engine's real shaders, into app/Assets/clips/:
+<style>.jpg (film strip), <style>.still.jpg (one frame of it) and 1.jpg, 2.jpg, 3.jpg (the plain desktops).
 
     python tools/make_clips.py [--sheet out.png]
 
-Each file is a film strip, FRAMES pictures of W x H in COLS columns. Needs Pillow and a release build of the engine.
+A film strip is FRAMES pictures of W x H in COLS columns, at a constant speed (see Clip in app/Controls/Clip.cs). Needs Pillow and a release build of the engine.
 """
 import os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-W, H, FRAMES, COLS, S = 320, 180, 30, 6, 4
+W, H, FRAMES, COLS, S = 320, 180, 48, 8, 4
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+STILL = {"curtain": 0.24}  # the moment that shows the style best
 LOOKS = [((59, 91, 219), (116, 143, 252)), ((190, 75, 219), (240, 101, 149)), ((9, 146, 104), (99, 230, 190))]
 
 def desktop(n):
@@ -30,7 +32,8 @@ def desktop(n):
 out = os.path.join(root, "app", "Assets", "clips"); os.makedirs(out, exist_ok=True)
 with tempfile.TemporaryDirectory() as t:
     for i in range(3):
-        open(os.path.join(t, f"{i + 1}.bgra"), "wb").write(desktop(i).convert("RGBA").tobytes("raw", "BGRA"))
+        im = desktop(i); im.save(os.path.join(out, f"{i + 1}.jpg"), quality=90)
+        open(os.path.join(t, f"{i + 1}.bgra"), "wb").write(im.convert("RGBA").tobytes("raw", "BGRA"))
     subprocess.run([os.path.join(root, "engine", "target", "release", "hyprdows-engine.exe"), "--render-clips", t, t, str(W), str(H), str(FRAMES)], check=True)
     rows = []
     for f in sorted(os.listdir(t)):
@@ -40,8 +43,9 @@ with tempfile.TemporaryDirectory() as t:
         fr = [Image.frombytes("RGBA", (W, H), raw[k * n:(k + 1) * n], "raw", "BGRA").convert("RGB") for k in range(FRAMES)]
         strip = Image.new("RGB", (W * COLS, H * -(-FRAMES // COLS)))
         for k, im in enumerate(fr): strip.paste(im, (k % COLS * W, k // COLS * H))
-        strip.save(os.path.join(out, name + ".jpg"), quality=82, optimize=True)
-        rows.append((name, [fr[k] for k in (4, 9, 13, 16, 20, 25)]))
+        strip.save(os.path.join(out, name + ".jpg"), quality=80, optimize=True)
+        fr[int(FRAMES * STILL.get(name, 0.42))].save(os.path.join(out, name + ".still.jpg"), quality=88)
+        rows.append((name, [fr[k] for k in (4, 12, 18, 24, 32, 42)]))
     if "--sheet" in sys.argv:
         sheet = Image.new("RGB", (W * 6, (H + 4) * len(rows)))
         for y, (name, ims) in enumerate(rows):

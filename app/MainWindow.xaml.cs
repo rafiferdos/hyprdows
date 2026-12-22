@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
         foreach (var (tab, _, _, _) in Ui.Tabs)
         {
             var item = new NavigationViewItem { Tag = tab, Content = tab, Icon = Ui.TabIcon(tab) };
-            (tab == "General" ? Nav.FooterMenuItems : Nav.MenuItems).Add(item);
+            (tab is "Author" or "General" ? Nav.FooterMenuItems : Nav.MenuItems).Add(item);
         }
         if (AppState.Cfg.Onboarded) Nav.SelectedItem = Nav.MenuItems[0];
         else Show(new SetupPage());
@@ -60,7 +60,7 @@ public sealed partial class MainWindow : Window
         Func<Page>? make = tag switch
         {
             "Overview" => () => new OverviewPage(), "Shortcuts" => () => new ShortcutsPage(), "Animation" => () => new AnimationPage(),
-            "Sound" => () => new SoundPage(), "Desktops" => () => new DesktopsPage(), "Behavior" => () => new BehaviorPage(), "Rules" => () => new RulesPage(), "General" => () => new GeneralPage(), _ => null
+            "Sound" => () => new SoundPage(), "Desktops" => () => new DesktopsPage(), "Behavior" => () => new BehaviorPage(), "Rules" => () => new RulesPage(), "Author" => () => new AuthorPage(), "General" => () => new GeneralPage(), _ => null
         };
         if (make == null) return;
         try { var p = make(); if (_cur != p.GetType()) Show(p); }

@@ -7,6 +7,8 @@ public class AnimCfg
     public string Mode { get; set; } = "hyprdows";
     public string Style { get; set; } = "slide";
     public int DurationMs { get; set; } = 320;
+    /// a preset from engine/presets/curves.json, or "custom" for the bezier below
+    public string Curve { get; set; } = "";
     public float[] Bezier { get; set; } = [0.23f, 1f, 0.32f, 1f];
     public float DistanceScale { get; set; } = 0.35f;
     public bool PassThrough { get; set; } = true;
@@ -95,6 +97,7 @@ public static class AppState
             }
         }
         catch (IOException) { }
+        if (c.Animation.Curve.Length == 0) c.Animation.Curve = Presets.CurveOf(c.Animation.Bezier);
         Config.FillShortcuts(c.Shortcuts, Math.Clamp(c.Desktops, 1, 9));
         return c;
     }
@@ -125,5 +128,5 @@ public static class AppState
         }
         catch { }
     }
-    public static void Reset() { Cfg = new Config { Theme = Cfg.Theme, Onboarded = true }; Save(); }
+    public static void Reset() { Cfg = new Config { Theme = Cfg.Theme, Onboarded = true }; Cfg.Animation.Curve = Presets.CurveOf(Cfg.Animation.Bezier); Save(); }
 }
