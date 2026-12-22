@@ -18,13 +18,19 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Performance::QueryPerformanceCounter;
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub enum AnimEvent { Tick { step: u32, total: u32, dir: i32 }, Land { dir: i32 } }
 
 #[derive(Default, Clone, Copy)]
-pub struct Stats { pub frames: u32, pub ms: f32, pub first_motion_ms: f32, pub worst_gap_ms: f32, pub interrupted: bool }
+pub struct Stats {
+    pub frames: u32, pub ms: f32, pub first_motion_ms: f32, pub worst_gap_ms: f32, pub interrupted: bool,
+    /// ms from the switch until the shell had finished it, and how long the overlay stayed up after the slide
+    pub settle_ms: Option<f32>, pub hold_ms: f32,
+    /// the last live frame was taken after the shell had finished
+    pub clean: bool,
+}
 
 pub struct Animator {
     dev: ID3D11Device,
@@ -218,10 +224,11 @@ impl Animator {
 
     /// Run one switch. `switch` performs the instant desktop switch once the overlay is up.
     /// `mids` = ids of desktops strictly between from and to, in travel order.
+    /// `settled` turns true once the shell has finished the switch.
     /// If `interrupt` turns true the slide stops where it is and the overlay stays up: the next `run` continues from that
     /// picture, and `release` removes it if no further switch happens.
     pub fn run(&mut self, from: u128, to: u128, mids: &[u128], cfg: &AnimCfg, dir: i32, switch: &mut dyn FnMut() -> bool,
-               interrupt: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent)) -> std::result::Result<Stats, String> {
+               settled: &dyn Fn() -> bool, interrupt: &dyn Fn() -> bool, on: &mut dyn FnMut(AnimEvent)) -> std::result::Result<Stats, String> {
         let entry = Instant::now();
         self.ensure_dup()?;
         let vertical = cfg.style == "slidevert";
@@ -243,11 +250,14 @@ impl Animator {
         self.warm(); // drain, so only frames presented after the switch count as the new desktop
         let switched_at = qpc();
         if !switch() { self.release(); return Err("switch failed".into()); }
+        let mut freq = 0i64; unsafe { let _ = QueryPerformanceFrequency(&mut freq); }
+        let mut fresh_at = 0i64; // present time of the newest live frame in `target`
+        let mut clean_after = None::<i64>; // frames presented after this show the finished desktop
         let target = match self.snaps.get(&to) {
             Some(t) => t.clone(), // start moving now; the live frame replaces it below
             None => {
                 let t0 = Instant::now();
-                while t0.elapsed() < Duration::from_millis(90) { if self.grab(4).is_some_and(|at| at > switched_at) { break; } }
+                while t0.elapsed() < Duration::from_millis(90) { if let Some(at) = self.grab(4).filter(|&at| at > switched_at) { fresh_at = at; break; } }
                 self.store(to)?
             }
         };
@@ -262,7 +272,9 @@ impl Animator {
         let start = Instant::now();
         let mut last_present = start;
         loop {
-            if !self.record && self.grab(0).is_some_and(|at| at > switched_at) { unsafe { self.ctx.CopyResource(&target, &self.last); } }
+            if !self.record { if let Some(at) = self.grab(0).filter(|&at| at > switched_at) { unsafe { self.ctx.CopyResource(&target, &self.last); } fresh_at = at; } }
+            // one refresh of margin: a frame presented right after may have been composed before
+            if clean_after.is_none() && settled() { let now = qpc(); clean_after = Some(now + freq / 60); st.settle_ms = Some((now - switched_at) as f32 * 1000.0 / freq as f32); }
             if st.frames > 1 && interrupt() { st.interrupted = true; break; }
             let t = (start.elapsed().as_secs_f32() * 1000.0 / total_ms).min(1.0);
             let pos = easing(cfg.bezier, t) * k;
@@ -280,6 +292,26 @@ impl Animator {
         st.ms = start.elapsed().as_secs_f32() * 1000.0;
         if !st.interrupted {
             if !landed { on(AnimEvent::Land { dir }); }
+            // Explorer can still be switching when the slide ends (short slide, busy machine): removing the overlay
+            // then would flash the old windows. Hold the last picture until a frame of the finished desktop is in it.
+            let hold = Instant::now();
+            let mut capture_until = None::<Instant>;
+            while !clean_after.is_some_and(|t| self.record || fresh_at > t) {
+                if interrupt() { st.interrupted = true; break; }
+                if clean_after.is_none() && settled() { let now = qpc(); clean_after = Some(now + freq / 60); st.settle_ms = Some((now - switched_at) as f32 * 1000.0 / freq as f32); }
+                if clean_after.is_some() { capture_until.get_or_insert_with(|| Instant::now() + Duration::from_millis(50)); }
+                if capture_until.is_some_and(|d| Instant::now() > d) || hold.elapsed() > Duration::from_millis(250) { break; }
+                // presenting makes DWM compose again, so duplication hands out a frame of what is underneath now
+                if let Err(e) = self.show(&strip, k, dir, vertical, 1) { self.release(); return Err(e); }
+                if !self.record { if let Some(at) = self.grab(2).filter(|&at| at > switched_at) { unsafe { self.ctx.CopyResource(&target, &self.last); } fresh_at = at; } }
+                Self::pump();
+            }
+            st.hold_ms = hold.elapsed().as_secs_f32() * 1000.0;
+        }
+        // `target` is the cached picture of `to`: do not keep one that may still show the old windows
+        st.clean = clean_after.is_some_and(|t| self.record || fresh_at > t);
+        if !st.clean && !self.record { self.snaps.remove(&to); }
+        if !st.interrupted {
             self.show(&strip, k, dir, vertical, 1)?;
             self.release();
         }

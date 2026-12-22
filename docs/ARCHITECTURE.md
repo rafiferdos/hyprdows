@@ -32,7 +32,7 @@ Commands: `reload`, `goto{n}`, `move{n}`, `preview`, `play_sound{pack}`, `rename
 1. One topmost, no-activate overlay window, excluded from capture, is created at startup and stays shown but **cloaked** (`DWMWA_CLOAK`). Showing a hidden window flashed its old swap chain and background.
 2. It draws a pixel-identical copy of the current desktop (DXGI Desktop Duplication frame), presents, then uncloaks.
 3. The desktop is switched instantly underneath (`SwitchDesktop`).
-4. A strip of `[old, cached intermediates…, new]` slides along one cubic-bezier curve (`CopySubresourceRegion`, vsync). The new desktop starts as its cached snapshot and is replaced by live frames presented after the switch.
+4. A strip of `[old, cached intermediates…, new]` slides along one cubic-bezier curve (`CopySubresourceRegion`, vsync). The new desktop starts as its cached snapshot and is replaced by live frames presented after the switch. `SwitchDesktop` returns before Explorer has finished, so the overlay is only removed once the old windows are cloaked, the new ones are not, and a later frame is in the picture (waiting at most 250 ms).
 5. A new switch mid-slide stops the loop with the overlay up; the next run uses the picture on screen as its first tile. Otherwise the overlay is cloaked again.
 
 Each switch logs `first motion`, frame count and worst frame gap; `--selftest` fails if they regress. Single primary monitor, SDR (BGRA8) only; otherwise it falls back to Windows' native animation.

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- The old desktop's windows can no longer show for a moment after the slide ends: the slide now stays up until Windows has finished the switch (#1, reported and first patched by nicolasdesenv).
+
 ## 2.2.0
 - New icon: two staggered desktops joined by a sliding bar, used for the window, taskbar, Start, Apps list and both programs. The tray number is restyled to match.
 - Every page uses the window's width: up to three columns when wide, one when narrow, with the sidebar collapsing to icons or a menu button.

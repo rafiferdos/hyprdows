@@ -158,6 +158,22 @@ fn selftest() -> i32 {
     check("native mode switch", w.vd.current().unwrap() == start, String::new());
     let mut c3 = w.cfg.clone(); c3.animation.mode = "off".into(); w.cfg = c3; w.go_pub(a).unwrap(); w.go_pub(start).unwrap();
     check("instant mode switch", w.vd.current().unwrap() == start, String::new());
+    // a slide shorter than Explorer's own switch must still reveal a finished desktop
+    unsafe {
+        let wins: Vec<HWND> = (0..8).map(|i| CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("hyprdows settle test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60 + i * 90, 60 + i * 60, 600, 400, None, None, None, None).unwrap()).collect();
+        for (i, &h) in wins.iter().enumerate() { let _ = w.vd.move_window(h, if i < 4 { a } else { start }); }
+        let _ = w.vd.toggle_pin(wins[7]);
+        let mut c = w.cfg.clone(); c.animation.mode = "hyprdows".into(); c.animation.duration_ms = 1; w.cfg = c;
+        let (mut early, mut settle, mut hold) = (0, 0f32, 0f32);
+        for i in 0..20 {
+            w.go_exact(if i % 2 == 0 { a } else { start }).unwrap();
+            let s = w.last_stats;
+            if !s.clean { early += 1; }
+            settle = settle.max(s.settle_ms.unwrap_or(999.0)); hold = hold.max(s.hold_ms);
+        }
+        check("short slide ends on the finished desktop", early == 0, format!("{early}/20 ended early, shell settled in up to {settle:.0} ms, held up to {hold:.0} ms"));
+        for h in wins { let _ = DestroyWindow(h); }
+    }
     // app rules, scratchpad and popup on a window of our own
     unsafe {
         let pump = || { let mut m = MSG::default(); let t = std::time::Instant::now(); while t.elapsed().as_millis() < 400 { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } std::thread::sleep(std::time::Duration::from_millis(10)); } };

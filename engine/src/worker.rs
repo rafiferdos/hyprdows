@@ -76,6 +76,9 @@ pub struct Worker {
     /// windows that existed already or were handled: rules apply to new windows, once
     seen: std::collections::HashSet<isize>,
     retries: Vec<(Instant, isize)>,
+    /// windows that never finished a switch: waited for once, then ignored
+    /// shortcut: kept until restart, so a window that was only slow is no longer waited for either
+    stuck: std::collections::HashSet<isize>,
 }
 
 fn is_app_window(h: HWND) -> bool {
@@ -83,9 +86,13 @@ fn is_app_window(h: HWND) -> bool {
         if !IsWindowVisible(h).as_bool() || GetWindowTextLengthW(h) == 0 { return false; }
         if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 { return false; }
         let mut c = 0u32; let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut u32 as *mut _, 4); if c != 0 { return false; }
-        let mut buf = [0u16; 64]; let n = GetClassNameW(h, &mut buf); let cls = String::from_utf16_lossy(&buf[..n as usize]);
-        !matches!(cls.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "HyprdowsOverlay")
+        !matches!(class_name(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "HyprdowsOverlay")
     }
+}
+
+fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 64]; let n = unsafe { GetClassNameW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n as usize])
 }
 
 fn all_windows() -> Vec<HWND> {
@@ -96,6 +103,33 @@ fn all_windows() -> Vec<HWND> {
 }
 
 fn app_windows_zorder() -> Vec<HWND> { all_windows().into_iter().filter(|&h| is_app_window(h)).collect() }
+
+fn cloak_bits(h: HWND) -> u32 {
+    let mut c = 0u32;
+    unsafe { let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut u32 as *mut _, 4); }
+    c
+}
+
+/// Windows a switch has to hide (on `from`) and reveal (on `to`). Taken before the switch.
+fn switch_watch(vd: &Vd, from: windows::core::GUID, to: windows::core::GUID, stuck: &std::collections::HashSet<isize>) -> (Vec<HWND>, Vec<HWND>) {
+    let (mut hide, mut show) = (vec![], vec![]);
+    for h in all_windows() {
+        unsafe { if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 { continue; } }
+        // a suspended Store app's CoreWindow stays cloaked for good; its frame window is the one that switches
+        if class_name(h) == "Windows.UI.Core.CoreWindow" || stuck.contains(&(h.0 as isize)) { continue; }
+        match vd.window_desktop(h) {
+            Some(d) if d == from && !vd.is_pinned(h) => hide.push(h),
+            Some(d) if d == to => show.push(h),
+            _ => {}
+        }
+    }
+    (hide, show)
+}
+
+/// Explorer finishes a switch after `SwitchDesktop` returns: done once no old window is on screen and no new one is
+/// still cloaked by the shell (only the shell bit, apps may cloak their own windows for good).
+fn hidden(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || cloak_bits(h) != 0 } }
+fn shown(h: HWND) -> bool { unsafe { !IsWindow(Some(h)).as_bool() || cloak_bits(h) & DWM_CLOAKED_SHELL == 0 } }
 
 fn exe_name(h: HWND) -> String {
     unsafe {
@@ -117,8 +151,7 @@ fn title(h: HWND) -> String {
 fn is_fullscreen() -> bool {
     unsafe {
         let h = GetForegroundWindow(); if h.0.is_null() { return false; }
-        let mut buf = [0u16; 64]; let n = GetClassNameW(h, &mut buf); let cls = String::from_utf16_lossy(&buf[..n as usize]);
-        if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") { return false; }
+        if matches!(class_name(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") { return false; }
         let mut r = RECT::default(); let _ = GetWindowRect(h, &mut r);
         r.left <= 0 && r.top <= 0 && r.right >= GetSystemMetrics(SM_CXSCREEN) && r.bottom >= GetSystemMetrics(SM_CYSCREEN)
     }
@@ -141,7 +174,7 @@ impl Worker {
         let anim = match Animator::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("animator unavailable: {e}")); None } };
         let audio = match Audio::new() { Ok(a) => Some(a), Err(e) => { crate::config::log(&format!("audio unavailable: {e}")); None } };
         let cur = vd.current().unwrap_or(0);
-        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![] }).map(|mut w: Worker| { w.apply_settings(); w })
+        Ok(Worker { vd, anim, audio, cfg, prev: cur, last_idx: cur, last_fps: 0.0, deferred: vec![], last_sig: String::new(), last_names: Instant::now(), tray_idx: usize::MAX, audio_err: String::new(), cur_id: windows::core::GUID::zeroed(), last_stats: Default::default(), scratch: None, seen: Default::default(), retries: vec![], stuck: Default::default() }).map(|mut w: Worker| { w.apply_settings(); w })
     }
 
     pub fn has_animator(&self) -> bool { self.anim.is_some() }
@@ -291,15 +324,20 @@ impl Worker {
             let mids: Vec<u128> = (if dir > 0 { (from + 1..to).collect::<Vec<_>>() } else { (to + 1..from).rev().collect() }).iter().map(|&i| ids[i].to_u128()).collect();
             let mut audio = self.audio.take();
             let vd = &self.vd;
+            let (hide, show) = switch_watch(vd, ids[from], ids[to], &self.stuck);
             let r = anim.run(ids[from].to_u128(), ids[to].to_u128(), &mids, &self.cfg.animation, dir,
-                &mut || vd.switch_instant(to).is_ok(), &|| SWITCHES.load(Ordering::SeqCst) > 0,
+                &mut || vd.switch_instant(to).is_ok(), &|| hide.iter().all(|&h| hidden(h)) && show.iter().all(|&h| shown(h)), &|| SWITCHES.load(Ordering::SeqCst) > 0,
                 &mut |e| match e { AnimEvent::Tick { step, total, dir } => Self::snd(&mut audio, &sound, false, dir, step, total), AnimEvent::Land { dir } => Self::snd(&mut audio, &sound, true, dir, 0, 1) });
             self.anim = Some(anim); self.audio = audio;
             match r {
                 Ok(st) => {
+                    if st.settle_ms.is_none() && !st.interrupted {
+                        self.stuck.extend(hide.iter().filter(|&&h| !hidden(h)).chain(show.iter().filter(|&&h| !shown(h))).map(|h| h.0 as isize));
+                    }
                     self.last_fps = st.frames as f32 * 1000.0 / st.ms.max(1.0);
                     self.last_stats = st;
-                    crate::config::log(&format!("slide {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms{}", from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms, if st.interrupted { ", retargeted" } else { "" }));
+                    crate::config::log(&format!("slide {}->{}: first motion {:.0} ms, {} frames, worst gap {:.1} ms, shell settled {}, held {:.0} ms{}{}", from + 1, to + 1, st.first_motion_ms, st.frames, st.worst_gap_ms,
+                        st.settle_ms.map_or("not seen".into(), |m| format!("{m:.0} ms")), st.hold_ms, if st.clean { "" } else { ", end picture may be early" }, if st.interrupted { ", retargeted" } else { "" }));
                     return Ok(());
                 }
                 Err(e) => crate::config::log(&format!("custom animation failed ({e}), using native")),
