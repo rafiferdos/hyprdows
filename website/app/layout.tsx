@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans } from "next/font/google";
+import { Mona_Sans } from "next/font/google";
 import { DESCRIPTION, SITE, TITLE } from "@/lib/site";
 import "./globals.css";
 
-const instrument = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument" });
+const mona = Mona_Sans({ subsets: ["latin"], axes: ["wdth"], variable: "--font-mona" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
@@ -15,11 +15,11 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
-export const viewport: Viewport = { themeColor: "#fafcfc" };
+export const viewport: Viewport = { themeColor: "#050507" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={instrument.variable} data-scroll-behavior="smooth">
+    <html lang="en" className={mona.variable} data-scroll-behavior="smooth">
       <body className="font-sans antialiased">{children}</body>
     </html>
   );

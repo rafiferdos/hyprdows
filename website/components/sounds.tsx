@@ -1,10 +1,10 @@
 "use client";
 
-import { Play, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SharedLayoutBg } from "@/components/motion/shared-layout-bg";
 import { sounds } from "@/lib/site";
+import { cn } from "@/lib/utils";
 
+/** Twelve keys. Each plays its sound, and the light crosses the key as the sound crosses the room. */
 export function Sounds() {
   const audio = useRef<HTMLAudioElement | null>(null);
   const [now, setNow] = useState<string | null>(null);
@@ -22,24 +22,19 @@ export function Sounds() {
   }
 
   return (
-    <SharedLayoutBg as="ul" inset={0} pillClassName="rounded-xl bg-card" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-      {sounds.map((s) => {
-        const Icon = now === s.id ? Volume2 : Play;
-        return (
-          <li key={s.id}>
-            <button type="button" onClick={() => play(s.id)} className="flex w-full items-center gap-4 rounded-xl px-4 py-3.5 text-left">
-              <Icon aria-hidden className="size-4 shrink-0 text-teal" fill={now === s.id ? "none" : "currentColor"} strokeWidth={now === s.id ? 2 : 0} />
-              <span className="min-w-0">
-                <span className="block font-medium">
-                  <span className="sr-only">Play </span>
-                  {s.name}
-                </span>
-                <span className="block text-sm text-muted-foreground">{s.desc}</span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </SharedLayoutBg>
+    <ul className="grid grid-cols-2 gap-2.5 text-[2rem] sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
+      {sounds.map((s) => (
+        <li key={s.id}>
+          <button type="button" onClick={() => play(s.id)} data-down={now === s.id} className={cn("key relative flex h-full min-h-32 w-full flex-col justify-end overflow-hidden px-4 pt-4 pb-4 text-left hover:bg-[#1d1e25]", now === s.id && "bg-[#1d1e25]")}>
+            {now === s.id && <span aria-hidden className="absolute inset-0 animate-[travel_700ms_ease-in-out_both] bg-linear-to-r from-transparent via-light to-transparent opacity-80 motion-reduce:hidden" />}
+            <span className="relative block text-lg font-semibold text-foreground">
+              <span className="sr-only">Play </span>
+              {s.name}
+            </span>
+            <span className="relative mt-1.5 block text-sm leading-snug text-[#b9bbc6]">{s.desc}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

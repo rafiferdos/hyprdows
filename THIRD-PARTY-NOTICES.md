@@ -38,7 +38,7 @@ The **Key press**, **Wood knock**, **Light switch** and **Paper** sound packs ar
 
 ## beUI (website only)
 
-The files in `website/components/motion/` and the helpers they use in `website/lib/` come from beUI (https://beui.dev, https://github.com/starc007/ui-components). `tabs.tsx` and `scroll-reveal.tsx` were changed, see the comments in them.
+The files in `website/components/motion/` and the helpers they use in `website/lib/` come from beUI (https://beui.dev, https://github.com/starc007/ui-components).
 
 MIT License
 
@@ -62,6 +62,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Instrument Sans (website only)
+## Mona Sans (website only)
 
-The typeface of the website, by the Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans), under the SIL Open Font License 1.1 (https://openfontlicense.org).
+The typeface of the website, by the Mona Sans Project Authors (https://github.com/github/mona-sans), under the SIL Open Font License 1.1 (https://openfontlicense.org).

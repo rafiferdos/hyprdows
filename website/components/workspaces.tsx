@@ -39,7 +39,7 @@ export function Workspaces() {
   const Icon = keys ? Keyboard : KeyboardOff;
   return (
     <nav aria-label="Sections" className="fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 print:hidden">
-      <motion.div layoutRoot className="flex items-center gap-0.5 rounded-full border bg-background/85 p-1 shadow-[0_10px_30px_-12px_rgb(8_40_40/0.35)] backdrop-blur-md">
+      <motion.div layoutRoot className="flex items-center gap-0.5 rounded-full bg-[#121318]/85 p-1 shadow-[0_0_0_1px_rgb(255_255_255/0.13),0_16px_40px_-10px_#000] backdrop-blur-md">
         {sections.map((s, i) => {
           const active = now === s.id;
           return (
@@ -49,11 +49,11 @@ export function Workspaces() {
               aria-label={`${i + 1} ${s.name}`}
               aria-current={active ? "location" : undefined}
               title={s.name}
-              className={cn("relative flex h-10 min-w-10 items-center justify-center rounded-full px-3 text-sm font-medium tabular-nums transition-colors", active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+              className={cn("relative flex h-10 min-w-9 items-center justify-center rounded-full px-2.5 text-sm font-medium tabular-nums transition-colors sm:min-w-10 sm:px-3", s.light, active ? "text-black" : "text-muted-foreground hover:text-foreground")}
             >
-              {active && <motion.span layoutId="workspace" className="absolute inset-0 bg-primary" style={{ borderRadius: 999 }} transition={reduce ? { duration: 0 } : SPRING_LAYOUT} />}
-              <span className="relative">{i + 1}</span>
-              {active && <span className="relative ml-2 whitespace-nowrap">{s.name}</span>}
+              {active && <motion.span layoutId="workspace" className="absolute inset-0 bg-tint" style={{ borderRadius: 999 }} transition={reduce ? { duration: 0 } : SPRING_LAYOUT} />}
+              <span className="relative">{i + 1}</span>{" "}
+              {active && <span className="relative ml-2 whitespace-nowrap max-[23rem]:hidden">{s.name}</span>}
             </a>
           );
         })}

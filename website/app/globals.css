@@ -1,23 +1,31 @@
 @import "tailwindcss";
 
 :root {
-  /* From the icon: #10A396 and #FF7A45. Orange marks the one main action and the active item, teal everything small. */
-  --background: oklch(0.988 0.003 190);
-  --foreground: oklch(0.22 0.02 200);
-  --card: oklch(0.955 0.006 190);
+  /* A dark studio: one lamp per section, its colour taken from the author's five portraits. */
+  --background: #050507;
+  --foreground: #f5f5f7;
+  --card: #121318;
   --card-foreground: var(--foreground);
-  --muted: oklch(0.955 0.006 190);
-  --muted-foreground: oklch(0.47 0.02 200);
-  --border: oklch(0.89 0.008 190);
-  --primary: #ff7a45;
-  --primary-foreground: oklch(0.2 0.02 200);
-  --teal: #0a7268;
-  --ring: #0a7268;
+  --muted: #17181e;
+  --muted-foreground: #a9abb6;
+  --border: rgb(255 255 255 / 0.13);
+  --primary: #ff7a45; /* the icon's orange: Download and nothing else */
+  --primary-foreground: #150a05;
+  --ring: #ffffff;
   --radius: 0.75rem;
+
+  --light: #00c2ba; /* the lamp */
+  --tint: #5fe6de; /* the same lamp, light enough for text and black-on-colour */
 }
 
+.teal { --light: #00c2ba; --tint: #5fe6de; }
+.violet { --light: #6b25ff; --tint: #bda6ff; }
+.magenta { --light: #ec1295; --tint: #ff8acb; }
+.orange { --light: #ff6a00; --tint: #ffa766; }
+.plum { --light: #a3107a; --tint: #ef9ad2; }
+
 @theme inline {
-  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-mona), ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -27,39 +35,90 @@
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-teal: var(--teal);
   --color-ring: var(--ring);
-  --radius-stage: 1.25rem;
+  --color-light: var(--light);
+  --color-tint: var(--tint);
+  --radius-stage: clamp(0.75rem, 1.4vw, 1.25rem);
 }
 
 @layer base {
   * { border-color: var(--border); }
-  html { color-scheme: light; -webkit-tap-highlight-color: transparent; }
+  html { color-scheme: dark; scrollbar-color: #3a3b45 var(--background); -webkit-tap-highlight-color: transparent; }
   body { background: var(--background); color: var(--foreground); }
   h1, h2, h3 { text-wrap: balance; }
   p { text-wrap: pretty; }
   button { cursor: pointer; }
   a, button { touch-action: manipulation; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-  ::selection { background: var(--primary); color: var(--primary-foreground); }
+  ::selection { background: var(--tint); color: #000; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 }
 
-/* A key of the keyboard, sized by the text around it. */
-@utility key {
-  display: inline-block;
-  padding: 0.08em 0.38em 0.12em;
-  border: 1px solid var(--border);
-  border-bottom-width: max(2px, 0.055em);
-  border-radius: 0.24em;
-  background: white;
-  font-family: inherit;
-  line-height: 1.12;
+/* Headlines: the wide cut of the typeface. */
+@utility display {
+  font-stretch: 116%;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
 }
 
 @utility wrap-page {
   width: 100%;
-  max-width: 76rem;
+  max-width: 92rem;
   margin-inline: auto;
-  padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+  padding-inline: clamp(1.25rem, 4vw, 3.5rem);
 }
+
+/* A backlit key, sized by the text around it. data-down="true" is pressed. */
+@utility key {
+  display: inline-block;
+  padding: 0.1em 0.42em 0.14em;
+  border-radius: 0.24em;
+  background: linear-gradient(#24252d, #14151a);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.16), 0 0.07em 0 #000, 0 0.09em 0 rgb(255 255 255 / 0.2);
+  color: var(--tint);
+  font-family: inherit;
+  line-height: 1.12;
+  transition: translate 90ms ease-out, box-shadow 90ms ease-out, color 500ms, background-color 500ms;
+  &[data-down="true"], button&:active {
+    translate: 0 0.06em;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--light) 70%, transparent), inset 0 0 0.5em color-mix(in oklab, var(--light) 45%, transparent), 0 0.02em 0 #000;
+  }
+}
+
+/* The film of the first screen: as tall as it can be with its front window (which ends at 70 %) above the headline. */
+@utility film {
+  --text: 27rem; /* the headline and what is below it */
+  --film: max(20rem, min((100svh - var(--text)) / 0.7, 150vw));
+  aspect-ratio: 16 / 9;
+  mask: linear-gradient(#000 60%, transparent 79%), linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  mask-composite: intersect;
+  @media (min-width: 48rem) { --text: 23rem; --film: max(20rem, min((100svh - var(--text)) / 0.7, 100vw)); }
+  @media (min-width: 64rem) { --text: 19rem; }
+  @media (min-width: 80rem) { --text: 21.5rem; }
+}
+
+/* The lamp behind a subject, with haze in the air. */
+@utility lamp {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, var(--light), color-mix(in oklab, var(--light) 50%, transparent) 42%, transparent);
+  mask: url(/img/haze.webp) center / cover;
+}
+/* It is switched on by arriving. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lamp-on { animation: lamp-on linear both; animation-timeline: view(); animation-range: entry 10% cover 42%; }
+  }
+}
+@keyframes lamp-on { from { opacity: 0; scale: 0.7; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .haze { animation: haze 26s ease-in-out infinite alternate; }
+}
+@keyframes haze { from { transform: translateX(-4%) scale(1.06); } to { transform: translateX(4%) scale(1.2); } }
+.calm .haze { animation-play-state: paused; }
+
+/* A stereo sound travels from left to right, and so does the light on its key. */
+@keyframes travel { from { translate: -100% 0; } to { translate: 100% 0; } }

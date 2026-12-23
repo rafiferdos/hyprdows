@@ -11,7 +11,7 @@ export function Faq() {
       items={items}
       defaultValue="q1"
       // questions wrap instead of being cut off
-      classNames={{ title: "overflow-visible whitespace-normal py-4 text-lg", description: "max-w-[62ch] text-base leading-7" }}
+      classNames={{ title: "overflow-visible whitespace-normal py-4 text-lg", description: "max-w-[62ch] text-base leading-7 text-[#c3c5cf]" }}
     />
   );
 }

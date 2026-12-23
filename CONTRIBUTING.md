@@ -17,7 +17,7 @@ Handy environment variables: `HYPRDOWS_CONFIG_DIR` (use a separate config/log fo
 
 A ready-made GitHub Actions workflow (engine tests + app build) is in `docs/ci.yml.example`; move it to `.github/workflows/ci.yml` to enable CI.
 
-The website (`website/`, Next.js) needs Node 24 and pnpm: `cd website; pnpm install; pnpm dev`. Its clips are drawn by the engine: `python tools/make_clips.py --web website/public/clips carousels` (also `transitions`, `overview`, `hero`; needs Pillow, ffmpeg and a release build of the engine). Pushes to `main` publish it.
+The website (`website/`, Next.js) needs Node 24 and pnpm: `cd website; pnpm install; pnpm dev`. Its clips are drawn by the engine: `python tools/make_clips.py --web website/public/clips carousels` (also `transitions`, `overview`, `hero`; needs Pillow, ffmpeg and a release build of the engine). The programs in them are drawn in `tools/windows/windows.html`. Pushes to `main` publish it.
 
 ## Guidelines
 

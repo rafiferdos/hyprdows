@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- The made-up programs in the films. Each .win is one picture: node tools/windows/shoot.mjs draws them, make_clips.py reads <id>.webp. -->
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#777;font:14px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.win{display:flex;flex-direction:column;overflow:hidden;margin:20px;color:var(--ink);background:var(--bg)}
+.bar{flex:none;height:34px;display:flex;align-items:center;padding-left:14px;font-size:12px;color:var(--dim)}
+.bar i{margin-left:auto;width:138px;height:34px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='138' height='34' fill='none' stroke='%23888'%3E%3Cpath d='M18 17.5h10M64.500 12.500h9v9h-9zM110 12.500l9 9M119 12.500l-9 9'/%3E%3C/svg%3E")}
+.row{display:flex}.col{display:flex;flex-direction:column}.f{flex:1;min-width:0;min-height:0}
+.dark{--ink:#e9e9f0;--dim:#8f90a3;--bg:#15151d;--line:#262732}
+.light{--ink:#1c1d26;--dim:#6d6f7d;--bg:#fff;--line:#e9e9ef}
+canvas{display:block}
+/* code */
+#code pre,#term pre{font:13.5px/21.500px "Cascadia Code",Consolas,monospace;white-space:pre}
+.k{color:#c792ea}.s{color:#9ee6b0}.n{color:#ffb26b}.c{color:#686a80}.t{color:#6fd6e8}.fn{color:#8ab4ff}
+#code .side{width:190px;border-right:1px solid var(--line);padding:12px 0;font-size:13px;color:#a9aabc}
+#code .side div{padding:4px 16px}#code .side .on{background:#262736;color:#fff}
+#code .tabs{height:36px;border-bottom:1px solid var(--line);font-size:13px}.tabs div{padding:8px 18px;color:var(--dim)}.tabs .on{color:#fff;background:#1d1d28;border-top:2px solid #ff7a45}
+/* web */
+#web .u{height:44px;padding:0 14px;gap:14px;align-items:center;border-bottom:1px solid var(--line);background:#f6f6f9;color:#6d6f7d}
+#web .u span{flex:1;background:#fff;border:1px solid #e3e3ea;border-radius:99px;padding:5px 16px;font-size:13px}
+</style>
+<div class="win dark" id="code" style="width:922px;height:691px"><div class="bar">main.rs - Editor<i></i></div><div class="row f" style="border-top:1px solid var(--line)">
+<div class="side"><div style="color:#fff;font-weight:600">engine</div><div>&nbsp; src</div><div>&nbsp;&nbsp;&nbsp; anim.rs</div><div>&nbsp;&nbsp;&nbsp; config.rs</div><div>&nbsp;&nbsp;&nbsp; curves.rs</div><div>&nbsp;&nbsp;&nbsp; input.rs</div><div class="on">&nbsp;&nbsp;&nbsp; main.rs</div><div>&nbsp;&nbsp;&nbsp; scene.rs</div><div>&nbsp;&nbsp;&nbsp; sound.rs</div><div>&nbsp; presets</div><div>&nbsp; Cargo.toml</div></div>
+<div class="col f"><div class="tabs row"><div class="on">main.rs</div><div>scene.rs</div><div>curves.rs</div></div>
+<div class="row f"><pre style="color:#4b4c60;text-align:right;padding:12px 16px 0 14px" id="ln"></pre><pre style="padding-top:12px"><span class="c">// Win + number: go to that desktop, or back again</span>
+<span class="k">fn</span> <span class="fn">goto</span>(&amp;<span class="k">mut</span> self, to: <span class="t">usize</span>) -&gt; <span class="t">Result</span>&lt;()&gt; {
+    <span class="k">let</span> from = self.desktops.<span class="fn">current</span>()?;
+    <span class="k">let</span> to = <span class="k">if</span> to == from { self.last } <span class="k">else</span> { to };
+    <span class="k">if</span> to &gt;= self.desktops.<span class="fn">len</span>() {
+        <span class="k">return</span> self.sound.<span class="fn">bump</span>();
+    }
+
+    <span class="k">let</span> style = <span class="k">match</span> self.config.animation {
+        <span class="t">Animation</span>::Glide  =&gt; <span class="t">Style</span>::<span class="fn">windows</span>(from, to),
+        <span class="t">Animation</span>::Cube   =&gt; <span class="t">Style</span>::<span class="fn">cube</span>(from, to),
+        <span class="t">Animation</span>::Liquid =&gt; <span class="t">Style</span>::<span class="fn">wave</span>(from, to, <span class="n">0.62</span>),
+        <span class="t">Animation</span>::None   =&gt; <span class="k">return</span> self.desktops.<span class="fn">show</span>(to),
+    };
+
+    <span class="c">// pressed again while it still moves: carry on from here</span>
+    self.film.<span class="fn">retarget</span>(style, self.curve.<span class="fn">at</span>(<span class="n">0.0</span>));
+    self.sound.<span class="fn">travel</span>(from, to);
+    self.desktops.<span class="fn">show</span>(to)?;
+    self.last = from;
+    <span class="t">Ok</span>(())
+}
+
+<span class="c">#[test]</span>
+<span class="k">fn</span> <span class="fn">there_and_back</span>() {
+    <span class="k">let mut</span> w = <span class="t">World</span>::<span class="fn">with</span>(<span class="n">4</span>);
+    w.<span class="fn">goto</span>(<span class="n">2</span>);
+    w.<span class="fn">goto</span>(<span class="n">2</span>);</pre></div></div></div>
+<div class="row" style="height:26px;background:#ff7a45;color:#1b1008;font-size:12px;align-items:center;padding:0 14px;gap:18px"><b>main</b><span>0 errors</span><span style="margin-left:auto">Ln 14, Col 22</span><span>Rust</span></div></div>
+
+<div class="win dark" id="term" style="width:614px;height:328px;--bg:#0f1016"><div class="bar">Terminal<i></i></div><pre style="padding:8px 18px;line-height:22px"><span class="s">~/hyprdows/engine</span> <span class="k">main</span>
+<span class="n">&gt;</span> cargo test --release
+<span class="s">   Compiling</span> hyprdows-engine v2.5.0
+<span class="s">    Finished</span> `release` profile in 41.80s
+<span class="c">running 49 tests</span>
+test anim::retarget_keeps_speed ... <span class="s">ok</span>
+test curves::springs_settle ... <span class="s">ok</span>
+test input::quick_tap_goes_back ... <span class="s">ok</span>
+test scene::ring_is_closed ... <span class="s">ok</span>
+
+<span class="s">test result: ok.</span> 48 passed; 1 ignored
+<span class="s">~/hyprdows/engine</span> <span class="k">main</span>
+<span class="n">&gt;</span> <span style="background:#e9e9f0">&nbsp;</span></pre></div>
+
+<div class="win light" id="web" style="width:1536px;height:825px"><div class="bar" style="background:#ececf1">Travel ideas - Browser<i></i></div><div class="row u">&larr;&nbsp;&nbsp;&rarr;<span>slowroutes.example/lofoten</span></div>
+<div class="f" style="position:relative"><canvas data-l="aurora" width="3072" height="1494" style="width:1536px;height:747px"></canvas>
+<div style="position:absolute;inset:0;color:#fff;padding:34px 60px"><div class="row" style="gap:34px;font-size:16px"><b style="margin-right:auto;font-size:19px">Slow Routes</b><span>Islands</span><span>Trains</span><span>Winter</span><span>Saved</span></div>
+<div style="font:600 92px/1 'Segoe UI Variable Display','Segoe UI';letter-spacing:-.035em;margin-top:170px">Ten days<br>in Lofoten</div><p style="font-size:21px;margin-top:24px;max-width:520px">Small ferries, red cabins and a sky that does not get dark until October.</p><div class="row" style="gap:12px;margin-top:30px"><b style="background:#fff;color:#14233a;border-radius:99px;padding:13px 26px;font-size:16px">See the route</b><b style="border:1.500px solid #ffffff90;border-radius:99px;padding:13px 26px;font-size:16px">Save</b></div></div></div></div>
+
+<div class="win light" id="mail" style="width:707px;height:622px"><div class="bar">Mail - Inbox<i></i></div><div class="row f"><div class="col" style="width:150px;background:#f5f6fb;padding:14px 10px;gap:2px;font-size:13px"><b style="background:#2f6bff;color:#fff;border-radius:8px;padding:9px 14px;margin-bottom:10px">New mail</b><b style="padding:7px 14px;background:#e3e9fb;border-radius:8px">Inbox &nbsp;4</b><span style="padding:7px 14px">Starred</span><span style="padding:7px 14px">Sent</span><span style="padding:7px 14px">Drafts</span><span style="padding:7px 14px">Archive</span></div><div class="f" id="mails"></div></div></div>
+
+<div class="win dark" id="chat" style="width:614px;height:674px;--bg:#1a1626"><div class="bar">Team chat<i></i></div><div class="row f"><div class="col" style="width:150px;padding:10px;gap:2px;font-size:13.500px;color:#a79fc0;background:#130f1d"><b style="color:#fff;padding:6px 10px">Northwind</b><span style="padding:6px 10px"># general</span><b style="padding:6px 10px;background:#7a4dff;color:#fff;border-radius:7px"># design</b><span style="padding:6px 10px"># releases</span><span style="padding:6px 10px"># lunch</span></div><div class="col f" style="padding:14px 18px;gap:15px" id="chats"></div></div></div>
+
+<div class="win dark" id="music" style="width:737px;height:570px;--bg:#0c1f1e;--dim:#7fa8a2"><div class="bar">Evening mix - Music<i></i></div><div class="row f" style="padding:14px 26px 0;gap:28px"><div style="width:270px"><canvas data-l="record" width="540" height="540" style="width:270px;height:270px;border-radius:10px"></canvas><b style="display:block;font-size:23px;margin-top:16px;letter-spacing:-.01em">Evening mix</b><span style="color:var(--dim)">12 songs, 51 minutes</span></div><div class="f" id="songs" style="padding-top:2px"></div></div>
+<div class="row" style="height:84px;align-items:center;gap:22px;padding:0 26px;background:#112b29"><b style="width:44px;height:44px;border-radius:99px;background:#2fe0b8;display:grid;place-items:center"><svg width="16" height="16" fill="#06211c"><rect x="2" width="4" height="16" rx="1"/><rect x="10" width="4" height="16" rx="1"/></svg></b><div class="f"><div class="row" style="font-size:13px;margin-bottom:8px"><b>Low Tide</b><span style="margin-left:auto;color:var(--dim)">2:31 / 4:12</span></div><div style="height:4px;border-radius:9px;background:linear-gradient(90deg,#2fe0b8 60%,#24504b 60%)"></div></div></div></div>
+
+<div class="win light" id="photo" style="width:707px;height:501px"><div class="bar">Photos<i></i></div><div style="padding:4px 18px 0"><b style="font-size:20px">October</b><span style="color:var(--dim);margin-left:10px">38 photos</span><div id="tiles" style="display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:128px;gap:6px;margin-top:12px"></div></div></div>
+
+<div class="win light" id="notes" style="width:829px;height:588px;--bg:#fffdf6"><div class="bar">Notes - Ideas<i></i></div><div class="row f"><div class="col" style="width:230px;background:#f8f2df;padding:12px;gap:6px;font-size:13px"><div style="background:#ffd34d;border-radius:9px;padding:11px 14px"><b style="font-size:14px">Balcony garden</b><br>Six pots, one afternoon</div><div style="padding:11px 14px"><b style="font-size:14px">Books for winter</b><br>Ask Mira for the blue one</div><div style="padding:11px 14px"><b style="font-size:14px">Bread, third try</b><br>More water, less waiting</div><div style="padding:11px 14px"><b style="font-size:14px">Desk</b><br>Lamp on the left side</div></div><div class="f" style="padding:26px 38px;font-size:17px;line-height:1.7"><b style="font:600 36px/1.15 'Segoe UI Variable Display','Segoe UI';letter-spacing:-.02em">Balcony garden</b><p style="margin:14px 0 16px">Sun from eleven to four, wind from the left. Keep the tall ones at the wall.</p><div id="todo"></div></div></div></div>
+
+<div class="win" id="wall0" style="width:1536px;height:864px"><canvas data-l="dusk" width="3072" height="1728" style="width:1536px"></canvas></div>
+<div class="win" id="wall1" style="width:1536px;height:864px"><canvas data-l="lagoon" width="3072" height="1728" style="width:1536px"></canvas></div>
+<div class="win" id="wall2" style="width:1536px;height:864px"><canvas data-l="ember" width="3072" height="1728" style="width:1536px"></canvas></div>
+<script>
+ln.textContent=Array.from({length:31},(_,i)=>i+184).join("\n");
+let seed=7;const R=()=>(seed=seed*16807%2147483647)/2147483647;
+// sky top, sky low, sun, dune light, dune dark, sun x, sun y
+const L={dusk:["#1b1145","#ff8a5c","#ffe0b0","#7a3f8f","#0d0a26",.68,.44],lagoon:["#04283a","#4fe0c4","#eafff6","#0f8f8e","#021a22",.3,.4],ember:["#2a0a35","#ff5d73","#ffd9a0","#a52a6b","#17061f",.72,.42],aurora:["#071a35","#2c7f95","#bff5e0","#1b4a66","#040d1a",.8,.3],
+p0:["#2a5fb0","#ffd3a1","#fff4d6","#e0906a","#4a2a4a",.3,.4],p1:["#0c3b2e","#b7e08a","#fdfbd4","#3f8a4c","#0a2a20",.7,.35],p2:["#3a1a5e","#ff9ecb","#fff","#8a4bb0","#1c0d33",.5,.42],p3:["#0f2c5c","#7fd4ff","#fff","#2f7fc0","#081a38",.2,.3],p4:["#5a1420","#ffb14d","#fff0c0","#c24a2a","#2a0810",.6,.5],p5:["#123","#e8d9c0","#fff","#8a9aa0","#1a2a35",.4,.3],p6:["#06303a","#ffcf70","#fff","#2a9a9a","#04181e",.75,.45],p7:["#2b1055","#7597de","#fff","#5560c0","#120830",.35,.35]};
+function land(c,[a,b,s,l,d,sx,sy]){const g=c.getContext("2d"),w=c.width,h=c.height;let q=g.createLinearGradient(0,0,0,h*.75);q.addColorStop(0,a);q.addColorStop(1,b);g.fillStyle=q;g.fillRect(0,0,w,h);
+ q=g.createRadialGradient(w*sx,h*sy,0,w*sx,h*sy,w*.38);q.addColorStop(0,s+(s.length>4?"cc":"c"));q.addColorStop(1,s+(s.length>4?"00":"0"));g.fillStyle=q;g.fillRect(0,0,w,h);g.fillStyle=s;g.beginPath();g.arc(w*sx,h*sy,h*.07,0,7);g.fill();
+ for(let j=0;j<5;j++){const y=h*(.52+j*.1),A=h*(.07+j*.012),p=R()*9,f=2.2+R()*2.4,Y=x=>y+Math.sin(x/w*f*2+p)*A+Math.sin(x/w*f*5+p*2)*A*.22;g.beginPath();g.moveTo(0,h);for(let x=0;x<=w+8;x+=8)g.lineTo(x,Y(x));g.lineTo(w,h);
+  q=g.createLinearGradient(w*sx,y-A,w*(1-sx),h);const m=j/4;q.addColorStop(0,`color-mix(in oklab,${b} ${55-m*45}%,${l})`);q.addColorStop(.35,`color-mix(in oklab,${l} ${90-m*55}%,${d})`);q.addColorStop(1,`color-mix(in oklab,${l} ${35-m*30}%,${d})`);g.fillStyle=q;g.fill()}}
+function record(c){const g=c.getContext("2d"),w=c.width;let q=g.createLinearGradient(0,0,w,w);q.addColorStop(0,"#ffb36b");q.addColorStop(.5,"#ff5d73");q.addColorStop(1,"#3a1a6e");g.fillStyle=q;g.fillRect(0,0,w,w);for(let i=9;i>0;i--){g.fillStyle=`rgba(${20+i*20},10,${70+i*10},.16)`;g.beginPath();g.arc(w*.5,w*(.5+i*.035),w*.06*i,0,7);g.fill()}g.fillStyle="#ffe9c9";g.beginPath();g.arc(w*.5,w*.42,w*.11,0,7);g.fill()}
+const spans=[[2,2],[1,1],[1,1],[2,1],[1,1],[1,1],[2,1]];spans.forEach(([x,y],i)=>{const c=document.createElement("canvas");c.width=340*x;c.height=260*y;c.dataset.l="p"+i;c.style.cssText=`width:100%;height:100%;border-radius:6px;grid-column:span ${x};grid-row:span ${y}`;tiles.append(c)});
+document.querySelectorAll("canvas").forEach(c=>c.dataset.l=="record"?record(c):land(c,L[c.dataset.l]));
+const C=["#ff7a45","#10a396","#7a4dff","#f0378f","#2f6bff","#d99a00"],who=n=>{const c=C[n.charCodeAt(0)%6];return `<b style="flex:none;width:34px;height:34px;border-radius:99px;background:${c};color:#fff;display:grid;place-items:center;font-size:13px">${n[0]}</b>`};
+mails.innerHTML=[["Mira Holt","The blue book","It is on your desk. Do not lend it out again, please.","9:41",1],["Ferry office","Your crossing on Friday","Boarding opens at 7:10. Cars go first, bicycles after.","9:12",1],["Jonas Berg","Slides for Monday","Shorter now. I took out everything after the third one.","8:55",1],["Library","Two books are ready","Pick them up until the 28th at the front desk.","8:20",1],["Ada Lind","Dinner on Saturday?","We have too many pumpkins. Bring a pan, not a cake.","Tue"],["Workshop","Your lamp is repaired","New cable, new switch, same dent.","Tue"],["Tom Reyes","Re: Photos from the hut","The third one is going on the wall.","Mon"],["Choir","No rehearsal this week","The hall is being painted. See you on the 30th.","Mon"]].map(([n,t,x,d,u])=>`<div class="row" style="gap:14px;padding:12px 18px;border-bottom:1px solid var(--line)">${who(n)}<div class="f"><div class="row"><b style="font-weight:${u?700:500}">${n}</b><span style="margin-left:auto;color:var(--dim);font-size:12px">${d}</span></div><div style="font-weight:${u?600:400}">${t}</div><div style="color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x}</div></div></div>`).join("");
+chats.innerHTML=[["Ada","10:02","New icon is in the folder. Which one, left or right?"],["Jonas","10:04","Right. The left one looks like a chair."],["Ada","10:05","It is a chair."],["Mira","10:11","Right one, but in teal. Orange only for the thing you press."],["Tom","10:12","Agreed. I can build it before lunch if nobody changes their mind."],["Jonas","10:12","Nobody changes their mind."],["Mira","10:26","What if it was a little rounder?"]].map(([n,t,x])=>`<div class="row" style="gap:12px">${who(n)}<div class="f"><b>${n}</b> <span style="color:var(--dim);font-size:12px">${t}</span><div style="font-size:15px">${x}</div></div></div>`).join("")+`<div style="margin-top:auto;border:1px solid #3a3252;border-radius:10px;padding:11px 14px;color:var(--dim)">Message #design</div>`;
+songs.innerHTML=[["Low Tide","Harbour Lights","4:12"],["Paper Boats","Nine Lanterns","3:38"],["Slow Train North","Ada and the Fields","5:01"],["Window Seat","Mono Garden","2:57"],["After the Rain","Harbour Lights","4:44"],["Blue Hour","The Quiet Set","3:20"],["Salt","Nine Lanterns","3:52"],["Home by Ten","Mono Garden","4:09"]].map(([a,b,c],i)=>`<div class="row" style="align-items:center;gap:16px;padding:8px 12px;border-radius:8px;${i?"":"background:#17403c"}"><span style="color:${i?"var(--dim)":"#2fe0b8"};width:14px">${i+1}</span><div class="f"><b style="font-weight:600">${a}</b><div style="color:var(--dim);font-size:12.500px">${b}</div></div><span style="color:var(--dim);font-size:13px">${c}</span></div>`).join("");
+todo.innerHTML=[["Two long boxes, 80 cm",1],["Soil without peat",1],["Basil, thyme, one tomato",0],["Hook for the watering can",0],["Something that flowers in March",0]].map(([t,d])=>`<div class="row" style="gap:13px;align-items:center;padding:4px 0;${d?"color:#a39c86;text-decoration:line-through":""}"><span style="width:20px;height:20px;border-radius:6px;${d?"background:#e0a800":"border:2px solid #d3c9a8"}"></span>${t}</div>`).join("");
+</script>

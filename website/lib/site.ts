@@ -6,13 +6,30 @@ export const TITLE = "Hyprdows: 3D Alt+Tab and virtual desktops for Windows 11";
 export const DESCRIPTION =
   "Replace Alt+Tab on Windows 11 with 13 animated 3D carousels, jump to any virtual desktop with Win+1 to 9, and see every workspace at once. Free and open source.";
 
+// light: the lamp of the section, a class in globals.css
 export const sections = [
-  { id: "top", name: "Start" },
-  { id: "carousels", name: "Carousels" },
-  { id: "overview", name: "Overview" },
-  { id: "desktops", name: "Desktops" },
-  { id: "install", name: "Install" },
-  { id: "questions", name: "Questions" },
+  { id: "top", name: "Start", light: "violet" },
+  { id: "carousels", name: "Carousels", light: "violet" },
+  { id: "overview", name: "Overview", light: "magenta" },
+  { id: "desktops", name: "Desktops", light: "orange" },
+  { id: "install", name: "Install", light: "teal" },
+  { id: "questions", name: "Questions", light: "plum" },
+  { id: "author", name: "Author", light: "teal" },
+];
+
+export const AUTHOR = {
+  name: "Rafi Ferdos",
+  about: "MERN stack developer from Dhaka, Bangladesh. Builds web apps with TypeScript and Next.js. Hyprdows is free: a star on GitHub is the nicest way to say it helps you.",
+  github: "https://github.com/rafiferdos",
+  portfolio: "https://rafiferdos.vercel.app/",
+};
+// the same portrait under five lights: public/author/<id>.webp
+export const lights = [
+  { id: "teal", name: "Teal light" },
+  { id: "magenta", name: "Magenta light" },
+  { id: "orange", name: "Orange light" },
+  { id: "plum", name: "Plum light" },
+  { id: "violet", name: "Violet light" },
 ];
 
 export const sounds = [

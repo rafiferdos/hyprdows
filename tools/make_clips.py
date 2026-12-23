@@ -58,61 +58,36 @@ SET = [  # workspace, app, x, y, w, h as fractions of the screen; x None = minim
     (1, "web", 0, 0, 1, .955), (2, "chat", .06, .08, .40, .78), (2, "mail", .48, .12, .46, .72), (3, "music", .10, .12, .48, .66), (3, "photo", .46, .28, .46, .58), (4, "notes", .22, .14, .54, .68),
 ]
 
-def program(name, w, h):
-    title, c, kind = APPS[name]; dark = kind in ("code", "term", "chat"); k = max(1, h / 700)
-    im = Image.new("RGB", (w, h), (30, 31, 38) if dark else (250, 250, 252)); d = ImageDraw.Draw(im, "RGBA"); ink = (255, 255, 255) if dark else (30, 32, 40)
-    top = int(40 * k); d.rectangle([0, 0, w, top], fill=(22, 23, 29) if dark else (236, 238, 243))
-    d.text((16 * k, top / 2), title, font=ImageFont.truetype("segoeui.ttf", int(15 * k)), anchor="lm", fill=(*ink, 210))
-    import random; r = random.Random(name)
-    if kind in ("code", "term"):
-        for i in range(int((h - top) / (24 * k)) - 1):
-            x = (28 + r.choice([0, 0, 24, 48])) * k; y = top + (18 + i * 24) * k
-            for _ in range(r.randint(1, 4)): l = r.randint(30, 150) * k; d.rounded_rectangle([x, y, x + l, y + 9 * k], 4 * k, fill=(*r.choice([c, (206, 145, 120), (181, 206, 168), (212, 212, 212)]), 210)); x += l + 12 * k
-    elif kind == "web":
-        d.rectangle([0, top, w, top + h * .42], fill=(*c, 255)); d.ellipse([w * .62, top - h * .1, w * .98, top + h * .5], fill=(255, 212, 59, 255)); d.polygon([(0, top + h * .42), (w * .3, top + h * .16), (w * .6, top + h * .42)], fill=(92, 60, 100, 255)); d.polygon([(w * .3, top + h * .42), (w * .62, top + h * .22), (w, top + h * .42)], fill=(64, 45, 84, 255))
-        for i in range(4): x = w * (.06 + i * .225); d.rounded_rectangle([x, top + h * .5, x + w * .2, top + h * .82], 12 * k, fill=(232, 236, 242, 255)); d.rounded_rectangle([x, top + h * .84, x + w * .15, top + h * .86], 5 * k, fill=(60, 64, 76, 200))
-    elif kind == "grid":
-        n = 4; s = (w - 20 * k) / n
-        for i in range(12): x, y = 20 * k + (i % n) * s, top + 20 * k + (i // n) * s * .8; f = r.uniform(.5, 1.05); d.rounded_rectangle([x, y, x + s - 18 * k, y + s * .8 - 18 * k], 10 * k, fill=(*[min(255, int(v * f)) for v in c], 255))
-    else:
-        for i in range(int((h - top) / (62 * k))):
-            y = top + (18 + i * 62) * k; right = kind == "chat" and i % 3 == 1; x = w * .42 if right else 20 * k
-            d.ellipse([x, y, x + 36 * k, y + 36 * k], fill=(*c, 255 if i % 2 else 170)); d.rounded_rectangle([x + 50 * k, y + 4 * k, x + (50 + r.randint(120, 320)) * k, y + 14 * k], 5 * k, fill=(*ink, 200)); d.rounded_rectangle([x + 50 * k, y + 22 * k, x + (50 + r.randint(180, 420)) * k, y + 30 * k], 4 * k, fill=(*ink, 90))
-    return im
+def picture(name, w, h): return Image.open(os.path.join(root, "tools", "windows", name + ".webp")).convert("RGB").resize((w, h), Image.LANCZOS)
+
+def program(name, w, h): return picture(name, w, h)  # drawn in tools/windows/windows.html
 
 def raw(path, im): open(path, "wb").write(im.convert("RGBA").tobytes("raw", "BGRA"))
 
-def overview(t, w, h, wall):
-    """Write the input of --render-overview into the folder t."""
+FRONT = {  # the window in front, and the one that follows, in the films of the website
+    "ring": "web music", "covers": "music photo", "tunnel": "web music", "fan": "photo mail", "deck": "notes chat", "helix": "web photo", "globe": "photo music",
+    "vortex": "music web", "constellation": "chat web", "ferris": "mail music", "panorama": "web photo", "gallery": "photo web", "domino": "code web",
+}
+
+def overview(t, w, h, wall, front=""):
+    """Write the input of --render-overview into the folder t. front: programs to put first."""
+    SHOWN = [next(s for s in SET if s[1] == n and s[2] is not None) for n in front.split()]; SHOWN += [s for s in SET if s not in SHOWN]
     raw(os.path.join(t, "0.bgra"), wall); first = wall.copy(); wins = []
     for n in APPS:
         i = Image.new("RGBA", (256, 256)); d = ImageDraw.Draw(i); d.rounded_rectangle([16, 16, 240, 240], 56, fill=(*APPS[n][1], 255)); d.text((128, 124), n[0].upper(), font=ImageFont.truetype("segoeuib.ttf", 140), anchor="mm", fill="white")
         i = i.resize((64, 64), Image.LANCZOS); px = i.convert("RGBa"); open(os.path.join(t, n + ".icon"), "wb").write(Image.merge("RGBA", px.split()).tobytes("raw", "BGRA"))
-    for k, (desk, app, x, y, ww, hh) in enumerate(SET):
+    for k, (desk, app, x, y, ww, hh) in enumerate(SHOWN):
         small = x is None; at = [0, 0, 1, 1] if small else [x, y, ww, hh]; pw, ph = round(ww * w), round(hh * h)
         if pw: raw(os.path.join(t, f"w{k}.bgra"), program(app, pw, ph))
         wins.append(dict(desk=desk, at=at, small=small, title=APPS[app][0], exe=app + ".exe", icon=app + ".icon", pic=f"w{k}.bgra", size=[pw, ph]))
     for k, x in reversed(list(enumerate(wins))):
         if x["desk"] == 0 and not x["small"]:
-            im = program(SET[k][1], *x["size"]); m = Image.new("L", im.size); ImageDraw.Draw(m).rounded_rectangle([0, 0, im.width - 1, im.height - 1], max(3, h // 135), fill=255); first.paste(im, (round(x["at"][0] * w), round(x["at"][1] * h)), m)
+            im = program(SHOWN[k][1], *x["size"]); m = Image.new("L", im.size); ImageDraw.Draw(m).rounded_rectangle([0, 0, im.width - 1, im.height - 1], max(3, h // 135), fill=255); first.paste(im, (round(x["at"][0] * w), round(x["at"][1] * h)), m)
     d = ImageDraw.Draw(first, "RGBA"); d.rectangle([0, h * .955, w, h], fill=(20, 22, 34, 205))
     raw(os.path.join(t, "1.bgra"), first)
     json.dump(dict(names=["", "Web", "Talk", "", ""], windows=wins, icon_size=64), open(os.path.join(t, "overview.json"), "w"))
 
-SKIES = [  # top, bottom, sun, four hills
-    ((70, 60, 140), (255, 170, 120), (255, 226, 180), [(120, 74, 140), (82, 56, 120), (48, 38, 92), (26, 24, 62)]),
-    ((18, 60, 98), (118, 214, 196), (226, 255, 240), [(44, 130, 140), (28, 98, 118), (18, 66, 90), (10, 38, 60)]),
-    ((96, 34, 92), (255, 142, 122), (255, 214, 160), [(190, 72, 104), (142, 48, 96), (92, 32, 78), (48, 20, 54)]),
-]
-
-def hills(w, h, sky=0):
-    """A calm landscape as wallpaper."""
-    top, low, sun, hill = SKIES[sky]
-    im = Image.linear_gradient("L").resize((w, h)); im = Image.composite(Image.new("RGB", (w, h), low), Image.new("RGB", (w, h), top), im); d = ImageDraw.Draw(im); import math
-    d.ellipse([w * .62, h * .28, w * .74, h * .28 + w * .12], fill=sun)
-    for j, c in enumerate(hill):
-        d.polygon([(0, h)] + [(x, h * (.55 + j * .1) + math.sin(x / w * (5 + j * 2) + j * 1.7) * h * .06) for x in range(0, w + 8, 8)] + [(w, h)], fill=c)
-    return im
+def hills(w, h, sky=0): return picture(f"wall{sky}", w, h)  # a calm landscape as wallpaper
 
 def full(desk, w, h, sky, windows=True):
     """A whole screen: wallpaper, the windows of a workspace from SET, taskbar. Returns it and where the windows are."""
@@ -242,18 +217,21 @@ def web(to, part):
         if calm is not None: Image.frombytes("RGBA", (w, h), get(0, calm), "raw", "BGRA").convert("RGB").save(os.path.join(to, name + "-still.webp"), quality=82, method=6)
         x.stdin.close(); [f.close() for f in files]; assert x.wait() == 0, name
         Image.frombytes("RGBA", (w, h), still, "raw", "BGRA").convert("RGB").resize((1280, 720), Image.LANCZOS).save(os.path.join(to, name + ".webp"), quality=75, method=6); print(name, len(seq), "pictures", os.path.getsize(os.path.join(to, name + ".mp4")) // 1024, "KB", flush=True)
+    def still(raw, name, w, h, size=(1280, 720)): Image.frombytes("RGBA", (w, h), open(raw, "rb").read(w * h * 4), "raw", "BGRA").convert("RGB").resize(size, Image.LANCZOS).save(os.path.join(to, name + ".webp"), quality=82, method=6)
     def run(kind, t, w, h, frames, *more): o = os.path.join(t, "out"); os.makedirs(o, exist_ok=True); subprocess.run([ENGINE, kind, t, o, str(w), str(h), str(frames), *more], check=True, stdout=subprocess.DEVNULL); return o
     with tempfile.TemporaryDirectory() as t:
         if part == "carousels":  # one window on, and back
-            w, h = 1280, 720; overview(t, w, h, hills(w, h))
+            w, h = 1280, 720
             for k in only or presets("carousels.json"):
+                overview(t, w, h, hills(w, h), FRONT.get(k, ""))
                 f = os.path.join(run("--render-carousels", t, w, h, 144, k), f"car-{k}.bgra")
                 video("car-" + k, [f], [(0, i) for i in [0] * 30 + list(range(72)) + [71] * 12 + list(range(72, 144))], w, h, 25); os.remove(f)
         if part == "hero":
-            w, h = 1600, 900; overview(t, w, h, hills(w, h)); reels = []; seq = []; fade = 18
-            for k in ("globe", "vortex", "helix", "fan"): reels.append(os.path.join(run("--render-carousels", t, w, h, 144, k), f"car-{k}.bgra"))
+            w, h = 1920, 1080; reels = []; seq = []; fade = 18
+            for k in ("globe", "vortex", "helix", "fan"): overview(t, w, h, hills(w, h), FRONT[k]); reels.append(os.path.join(run("--render-carousels", t, w, h, 144, k), f"car-{k}.bgra"))
             for i in range(4): seq += [(i, 0)] * 26 + [(i, j) for j in range(72)] + [(i, 71)] * 14 + [(i, 71, (i + 1) % 4, 0, (j + 1) / fade) for j in range(fade)]
-            video("hero", reels, seq, w, h, 25)
+            video("hero", reels, seq, w, h, 27)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(to, "hero.mp4"), "-vf", "scale=1024:-2:flags=lanczos", "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", os.path.join(to, "hero-s.mp4")], check=True)  # for phones
         if part == "transitions":  # from desktop to desktop with its own curve and time, and the same way back
             w, h = 1280, 720; screens(t, w, h); curves = presets("curves.json"); N = 253
             for k, st in presets("styles.json").items():
@@ -261,10 +239,12 @@ def web(to, part):
                 f = os.path.join(run("--render-clips", t, w, h, N, k), k + ".bgra"); c = curves[st["curve"]]; n = round(st["ms"] * (1.35 if st["pass"] else 1) * 60 / 1000); a, z = (5 / 63 * (N - 1), 51 / 63 * (N - 1)) if st["past"] else (0, N - 1)
                 go = [frame(st, range(N), c, i / n) for i in range(n + 1)]; back = [max(0, min(N - 1, round(z - (v - a)))) for v in go]
                 video("tr-" + k, [f], [(0, i) for i in [go[0]] * 45 + go + [go[-1]] * 45 + back], w, h, 25, round(a + (z - a) * STILL.get(k, 0.42))); os.remove(f)
+                Image.open(os.path.join(to, f"tr-{k}-still.webp")).resize((320, 180), Image.LANCZOS).save(os.path.join(to, f"tr-{k}-thumb.webp"), quality=72, method=6)
         if part == "overview":
             w, h, N = 1280, 720, 300; overview(t, w, h, hills(w, h)); o = run("--render-overview", t, w, h, N); c = presets("curves.json")["hyprland"]; go = [max(0, min(N - 1, round(ease(c, i / 36) * (N - 1)))) for i in range(37)]
             video("ov-zoom", [os.path.join(o, "ov-zoom.bgra")], [(0, i) for i in [0] * 50 + go + [N - 1] * 90 + go[::-1]], w, h, 24, N - 1)
             video("ov-ring", [os.path.join(o, "ov-ring.bgra")], [(0, i) for i in range(N)], w, h, 25, N // 5)
+            for n in ("search", "drag"): still(os.path.join(o, f"still-{n}.bgra"), "ov-" + n, w, h)
 
 if "--web" in sys.argv: web(*sys.argv[sys.argv.index("--web") + 1:][:2]); sys.exit()
 if "--readme-carousels" in sys.argv: readme_carousels(); sys.exit()
